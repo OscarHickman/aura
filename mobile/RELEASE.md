@@ -78,7 +78,7 @@ Old unscoped queues are not automatically replayed because their owner/server ca
 
 ## iOS TestFlight packaging & Apple signing custody
 
-The `build-ios` job in `.github/workflows/deploy.yml` runs on `macos-15` for every `v*` release tag or when triggered manually via `workflow_dispatch` with `build_ios=true`.
+The `build-ios` job in `.github/workflows/deploy.yml` runs on `macos-26` (Xcode 26 / Swift 6.2+) for every `v*` release tag or when triggered manually via `workflow_dispatch` with `build_ios=true`.
 
 - **Bundle identifier:** `com.oscarhickman.aura`
 - **Build number:** Derived identically to Android `versionCode` (`major * 10000 + minor * 100 + patch`), stored in `expo.ios.buildNumber`.
