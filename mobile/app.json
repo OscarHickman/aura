@@ -2,18 +2,26 @@
   "expo": {
     "name": "AURA",
     "slug": "aura-mobile",
-    "version": "1.7.2",
+    "version": "1.8.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "scheme": "aura",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.oscarhickman.aura"
+      "bundleIdentifier": "com.oscarhickman.aura",
+      "buildNumber": "10800",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIBackgroundModes": [
+          "audio",
+          "remote-notification"
+        ]
+      }
     },
     "android": {
       "package": "com.oscarhickman.aura",
-      "versionCode": 10702,
+      "versionCode": 10800,
       "adaptiveIcon": {
         "backgroundColor": "#0f172a"
       },

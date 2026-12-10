@@ -3,7 +3,7 @@
   "info": {
     "title": "AURA API",
     "description": "REST API for AURA (Automated Understanding of Research Articles), a self-hostable research paper discovery, recommendation, and organization engine.",
-    "version": "1.0.0"
+    "version": "1.8.0"
   },
   "servers": [
     {
@@ -47,7 +47,10 @@
             "items": {
               "type": "string"
             },
-            "example": ["Ada Lovelace", "Linus Torvalds"]
+            "example": [
+              "Ada Lovelace",
+              "Linus Torvalds"
+            ]
           },
           "categories": {
             "type": "string",
@@ -94,7 +97,10 @@
           },
           "is_public": {
             "type": "integer",
-            "enum": [0, 1],
+            "enum": [
+              0,
+              1
+            ],
             "example": 0
           },
           "slug": {
@@ -116,7 +122,12 @@
           },
           "status": {
             "type": "string",
-            "enum": ["PENDING", "PROCESSING", "SUCCESS", "FAILURE"],
+            "enum": [
+              "PENDING",
+              "PROCESSING",
+              "SUCCESS",
+              "FAILURE"
+            ],
             "example": "SUCCESS"
           },
           "progress": {
@@ -160,7 +171,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["email", "password"],
+                "required": [
+                  "email",
+                  "password"
+                ],
                 "properties": {
                   "email": {
                     "type": "string",
@@ -190,14 +204,29 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "ok" },
-                    "token": { "type": "string", "example": "a1b2c3d4..." },
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "token": {
+                      "type": "string",
+                      "example": "a1b2c3d4..."
+                    },
                     "user": {
                       "type": "object",
                       "properties": {
-                        "id": { "type": "integer", "example": 1 },
-                        "email": { "type": "string", "example": "researcher@example.com" },
-                        "is_admin": { "type": "boolean", "example": false }
+                        "id": {
+                          "type": "integer",
+                          "example": 1
+                        },
+                        "email": {
+                          "type": "string",
+                          "example": "researcher@example.com"
+                        },
+                        "is_admin": {
+                          "type": "boolean",
+                          "example": false
+                        }
                       }
                     }
                   }
@@ -205,9 +234,15 @@
               }
             }
           },
-          "400": { "description": "Email and password are required" },
-          "401": { "description": "Invalid credentials" },
-          "429": { "description": "Rate limit exceeded or account locked due to failed attempts" }
+          "400": {
+            "description": "Email and password are required"
+          },
+          "401": {
+            "description": "Invalid credentials"
+          },
+          "429": {
+            "description": "Rate limit exceeded or account locked due to failed attempts"
+          }
         }
       }
     },
@@ -215,7 +250,11 @@
       "post": {
         "summary": "Revoke active Bearer token",
         "description": "Revokes the calling Bearer token.",
-        "security": [{ "TokenAuth": [] }],
+        "security": [
+          {
+            "TokenAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "Token revoked successfully",
@@ -224,13 +263,18 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "ok" }
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Authentication required" }
+          "401": {
+            "description": "Authentication required"
+          }
         }
       }
     },
@@ -238,7 +282,14 @@
       "get": {
         "summary": "Get authenticated user details and version info",
         "description": "Returns current user details along with API version and minimum supported mobile app version.",
-        "security": [{ "TokenAuth": [] }, { "CookieAuth": [] }],
+        "security": [
+          {
+            "TokenAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "User details",
@@ -247,17 +298,34 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "id": { "type": "integer", "example": 1 },
-                    "email": { "type": "string", "example": "researcher@example.com" },
-                    "is_admin": { "type": "boolean", "example": false },
-                    "min_app_version": { "type": "string", "example": "1.0.0" },
-                    "server_version": { "type": "string", "example": "1.2.1" }
+                    "id": {
+                      "type": "integer",
+                      "example": 1
+                    },
+                    "email": {
+                      "type": "string",
+                      "example": "researcher@example.com"
+                    },
+                    "is_admin": {
+                      "type": "boolean",
+                      "example": false
+                    },
+                    "min_app_version": {
+                      "type": "string",
+                      "example": "1.0.0"
+                    },
+                    "server_version": {
+                      "type": "string",
+                      "example": "1.2.1"
+                    }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Authentication required" }
+          "401": {
+            "description": "Authentication required"
+          }
         }
       }
     },
@@ -265,42 +333,62 @@
       "get": {
         "summary": "List and paginate papers",
         "description": "Lists papers filtered by recommendation, date, liked status, tags, or search query.",
-        "security": [{ "TokenAuth": [] }, { "CookieAuth": [] }],
+        "security": [
+          {
+            "TokenAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "filter",
             "in": "query",
             "required": false,
             "description": "Paper filter mode (recommend, latest, liked, unrated, reading_list)",
-            "schema": { "type": "string", "default": "recommend" }
+            "schema": {
+              "type": "string",
+              "default": "recommend"
+            }
           },
           {
             "name": "page",
             "in": "query",
             "required": false,
             "description": "Page number (1-based)",
-            "schema": { "type": "integer", "default": 1 }
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
           },
           {
             "name": "per_page",
             "in": "query",
             "required": false,
             "description": "Items per page (max 100)",
-            "schema": { "type": "integer", "default": 20 }
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
           },
           {
             "name": "q",
             "in": "query",
             "required": false,
             "description": "Search term across title, abstract, authors",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "tag",
             "in": "query",
             "required": false,
             "description": "Filter by topic or keyword tag",
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -313,18 +401,35 @@
                   "properties": {
                     "papers": {
                       "type": "array",
-                      "items": { "$ref": "#/components/schemas/Paper" }
+                      "items": {
+                        "$ref": "#/components/schemas/Paper"
+                      }
                     },
-                    "total": { "type": "integer", "example": 100, "description": "Number of matches in the bounded 200-paper result window, before pagination." },
-                    "page": { "type": "integer", "example": 1 },
-                    "per_page": { "type": "integer", "example": 20 },
-                    "has_more": { "type": "boolean", "example": true }
+                    "total": {
+                      "type": "integer",
+                      "example": 100,
+                      "description": "Number of matches in the bounded 200-paper result window, before pagination."
+                    },
+                    "page": {
+                      "type": "integer",
+                      "example": 1
+                    },
+                    "per_page": {
+                      "type": "integer",
+                      "example": 20
+                    },
+                    "has_more": {
+                      "type": "boolean",
+                      "example": true
+                    }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Authentication required" }
+          "401": {
+            "description": "Authentication required"
+          }
         }
       }
     },
@@ -332,14 +437,24 @@
       "get": {
         "summary": "Get paper details",
         "description": "Fetches complete details for a single paper, including tags, notes, and reading list status.",
-        "security": [{ "TokenAuth": [] }, { "CookieAuth": [] }],
+        "security": [
+          {
+            "TokenAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "arxiv_id",
             "in": "path",
             "required": true,
             "description": "The arXiv identifier",
-            "schema": { "type": "string", "example": "2401.00001" }
+            "schema": {
+              "type": "string",
+              "example": "2401.00001"
+            }
           }
         ],
         "responses": {
@@ -347,12 +462,18 @@
             "description": "Paper metadata",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Paper" }
+                "schema": {
+                  "$ref": "#/components/schemas/Paper"
+                }
               }
             }
           },
-          "401": { "description": "Authentication required" },
-          "404": { "description": "Paper not found" }
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Paper not found"
+          }
         }
       }
     },
@@ -366,7 +487,10 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["arxiv_id", "rating"],
+                "required": [
+                  "arxiv_id",
+                  "rating"
+                ],
                 "properties": {
                   "arxiv_id": {
                     "type": "string",
@@ -418,7 +542,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["read", "unread"],
+              "enum": [
+                "read",
+                "unread"
+              ],
               "default": "unread"
             }
           }
@@ -447,7 +574,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["arxiv_id"],
+                "required": [
+                  "arxiv_id"
+                ],
                 "properties": {
                   "arxiv_id": {
                     "type": "string",
@@ -530,7 +659,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["read"],
+                "required": [
+                  "read"
+                ],
                 "properties": {
                   "read": {
                     "type": "boolean",
@@ -583,18 +714,38 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "arxiv_id": { "type": "string" },
-                    "score": { "type": "number" },
-                    "model_score": { "type": "number" },
-                    "freshness_bonus": { "type": "number" },
-                    "summary_bonus": { "type": "number" },
-                    "citation_bonus": { "type": "number" },
-                    "read_bonus": { "type": "number" },
-                    "refereed_bonus": { "type": "number" },
-                    "citation_graph_bonus": { "type": "number" },
+                    "arxiv_id": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": "number"
+                    },
+                    "model_score": {
+                      "type": "number"
+                    },
+                    "freshness_bonus": {
+                      "type": "number"
+                    },
+                    "summary_bonus": {
+                      "type": "number"
+                    },
+                    "citation_bonus": {
+                      "type": "number"
+                    },
+                    "read_bonus": {
+                      "type": "number"
+                    },
+                    "refereed_bonus": {
+                      "type": "number"
+                    },
+                    "citation_graph_bonus": {
+                      "type": "number"
+                    },
                     "similar_liked": {
                       "type": "array",
-                      "items": { "type": "object" }
+                      "items": {
+                        "type": "object"
+                      }
                     }
                   }
                 }
@@ -622,7 +773,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["expert", "grad_student", "grad"],
+              "enum": [
+                "expert",
+                "grad_student",
+                "grad"
+              ],
               "default": "grad_student"
             }
           }
@@ -635,10 +790,18 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string" },
-                    "arxiv_id": { "type": "string" },
-                    "summary": { "type": "string" },
-                    "provider": { "type": "string" }
+                    "status": {
+                      "type": "string"
+                    },
+                    "arxiv_id": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -667,7 +830,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["question"],
+                "required": [
+                  "question"
+                ],
                 "properties": {
                   "question": {
                     "type": "string",
@@ -708,10 +873,18 @@
                   "items": {
                     "type": "object",
                     "properties": {
-                      "id": { "type": "integer" },
-                      "content": { "type": "string" },
-                      "created_at": { "type": "string" },
-                      "updated_at": { "type": "string" }
+                      "id": {
+                        "type": "integer"
+                      },
+                      "content": {
+                        "type": "string"
+                      },
+                      "created_at": {
+                        "type": "string"
+                      },
+                      "updated_at": {
+                        "type": "string"
+                      }
                     }
                   }
                 }
@@ -738,15 +911,28 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["content"],
+                "required": [
+                  "content"
+                ],
                 "properties": {
                   "content": {
                     "type": "string",
                     "example": "Key methodology references SBI pipelines."
                   },
-                  "note_type": { "type": "string", "enum": ["general", "note", "critique", "idea", "summary"] },
+                  "note_type": {
+                    "type": "string",
+                    "enum": [
+                      "general",
+                      "note",
+                      "critique",
+                      "idea",
+                      "summary"
+                    ]
+                  },
                   "client_mutation_id": {
-                    "type": "string", "minLength": 1, "maxLength": 128,
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
                     "description": "Optional unique action ID. Replaying the same note with this ID returns its existing ID; reuse for different content returns 409. Scoped to the authenticated user."
                   }
                 }
@@ -758,8 +944,12 @@
           "200": {
             "description": "Note added successfully (or existing note returned on replay)"
           },
-          "400": { "description": "Invalid content, note type, or mutation ID" },
-          "409": { "description": "Mutation ID already used for a different note" }
+          "400": {
+            "description": "Invalid content, note type, or mutation ID"
+          },
+          "409": {
+            "description": "Mutation ID already used for a different note"
+          }
         }
       }
     },
@@ -776,7 +966,11 @@
                   "items": {
                     "type": "string"
                   },
-                  "example": ["cosmology", "sbi", "machine-learning"]
+                  "example": [
+                    "cosmology",
+                    "sbi",
+                    "machine-learning"
+                  ]
                 }
               }
             }
@@ -803,7 +997,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["tag"],
+                "required": [
+                  "tag"
+                ],
                 "properties": {
                   "tag": {
                     "type": "string",
@@ -876,7 +1072,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["name"],
+                "required": [
+                  "name"
+                ],
                 "properties": {
                   "name": {
                     "type": "string",
@@ -924,7 +1122,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["arxiv_id"],
+                "required": [
+                  "arxiv_id"
+                ],
                 "properties": {
                   "arxiv_id": {
                     "type": "string",
@@ -989,7 +1189,9 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["is_public"],
+                "required": [
+                  "is_public"
+                ],
                 "properties": {
                   "is_public": {
                     "type": "boolean",
@@ -1024,12 +1226,24 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "id": { "type": "integer" },
-                          "title": { "type": "string" },
-                          "arxiv_id": { "type": "string" },
-                          "doi": { "type": "string" },
-                          "citation_count": { "type": "integer" },
-                          "created_at": { "type": "string" }
+                          "id": {
+                            "type": "integer"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "arxiv_id": {
+                            "type": "string"
+                          },
+                          "doi": {
+                            "type": "string"
+                          },
+                          "citation_count": {
+                            "type": "integer"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -1049,11 +1263,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["title"],
+                "required": [
+                  "title"
+                ],
                 "properties": {
-                  "title": { "type": "string" },
-                  "arxiv_id": { "type": "string" },
-                  "doi": { "type": "string" }
+                  "title": {
+                    "type": "string"
+                  },
+                  "arxiv_id": {
+                    "type": "string"
+                  },
+                  "doi": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -1077,12 +1299,18 @@
             "name": "paper_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
-          "200": { "description": "Paper deleted successfully" },
-          "404": { "description": "Paper not found" }
+          "200": {
+            "description": "Paper deleted successfully"
+          },
+          "404": {
+            "description": "Paper not found"
+          }
         }
       }
     },
@@ -1094,7 +1322,9 @@
             "name": "paper_id",
             "in": "path",
             "required": true,
-            "schema": { "type": "integer" }
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1112,7 +1342,10 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "schema": { "type": "integer", "default": 20 }
+            "schema": {
+              "type": "integer",
+              "default": 20
+            }
           }
         ],
         "responses": {
@@ -1126,7 +1359,9 @@
       "post": {
         "summary": "Refresh citation counts and events",
         "responses": {
-          "200": { "description": "Citation refresh triggered" }
+          "200": {
+            "description": "Citation refresh triggered"
+          }
         }
       }
     },
@@ -1149,7 +1384,10 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["fts", "semantic"],
+              "enum": [
+                "fts",
+                "semantic"
+              ],
               "default": "fts"
             }
           }
@@ -1183,8 +1421,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "ok" },
-                    "task_id": { "type": "string", "example": "task-uuid-string" }
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "task_id": {
+                      "type": "string",
+                      "example": "task-uuid-string"
+                    }
                   }
                 }
               }
@@ -1243,12 +1487,425 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "success" },
-                    "date": { "type": "string", "example": "2026-06-23" }
+                    "status": {
+                      "type": "string",
+                      "example": "success"
+                    },
+                    "date": {
+                      "type": "string",
+                      "example": "2026-06-23"
+                    }
                   }
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/papers/{arxiv_id}/multimodal": {
+      "get": {
+        "summary": "Get multimodal figures, LaTeX equations, and cosmological parameter constraints",
+        "tags": [
+          "Multimodal"
+        ],
+        "parameters": [
+          {
+            "name": "arxiv_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "allow_network",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extracted constraints, 2D contour planes, equations, and figures"
+          }
+        }
+      },
+      "post": {
+        "summary": "Trigger fresh multimodal extraction from arXiv source tarball or PDF",
+        "tags": [
+          "Multimodal"
+        ],
+        "parameters": [
+          {
+            "name": "arxiv_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fresh extraction result"
+          }
+        }
+      }
+    },
+    "/api/papers/{arxiv_id}/figures/{filename}": {
+      "get": {
+        "summary": "Serve an extracted figure image or PDF asset for a paper",
+        "tags": [
+          "Multimodal"
+        ],
+        "parameters": [
+          {
+            "name": "arxiv_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extracted figure binary"
+          }
+        }
+      }
+    },
+    "/api/edge/model-manifest": {
+      "get": {
+        "summary": "Get on-device ONNX sentence-transformer and preference head manifest",
+        "tags": [
+          "Edge Inference"
+        ],
+        "responses": {
+          "200": {
+            "description": "Edge inference manifest"
+          }
+        }
+      }
+    },
+    "/api/edge/profile": {
+      "get": {
+        "summary": "Download authenticated user distilled MLP weights, centroids, and domain terms for offline scoring",
+        "tags": [
+          "Edge Inference"
+        ],
+        "parameters": [
+          {
+            "name": "include_mlp",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compact user edge preference profile"
+          }
+        }
+      }
+    },
+    "/api/edge/export-onnx": {
+      "post": {
+        "summary": "Export authenticated user PaperPreferenceNet head to ONNX",
+        "tags": [
+          "Edge Inference"
+        ],
+        "responses": {
+          "200": {
+            "description": "ONNX export succeeded"
+          },
+          "202": {
+            "description": "ONNX unavailable; JSON MLP fallback active"
+          }
+        }
+      }
+    },
+    "/api/edge/preference.onnx": {
+      "get": {
+        "summary": "Download exported ONNX preference head binary",
+        "tags": [
+          "Edge Inference"
+        ],
+        "responses": {
+          "200": {
+            "description": "ONNX binary"
+          },
+          "404": {
+            "description": "Not exported yet"
+          }
+        }
+      }
+    },
+    "/api/groups": {
+      "get": {
+        "summary": "List user groups, all lab groups, and role weighting presets",
+        "tags": [
+          "Groups"
+        ],
+        "responses": {
+          "200": {
+            "description": "Groups list"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a research group (admin only)",
+        "tags": [
+          "Groups"
+        ],
+        "responses": {
+          "200": {
+            "description": "Created group ID"
+          }
+        }
+      }
+    },
+    "/api/groups/{group_id}/consensus": {
+      "get": {
+        "summary": "Compute weighted lab group shared consensus feed",
+        "tags": [
+          "Groups"
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "consensus",
+                "supervisor_picks",
+                "contested",
+                "recent"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Weighted consensus feed"
+          }
+        }
+      }
+    },
+    "/api/groups/{group_id}/members/{user_id}/role": {
+      "put": {
+        "summary": "Update group member role and consensus voting weight",
+        "tags": [
+          "Groups"
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Role and weight updated"
+          }
+        }
+      }
+    },
+    "/api/groups/{group_id}/journal-club": {
+      "get": {
+        "summary": "List generated weekly Journal Club packs for a group",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of saved packs"
+          }
+        }
+      },
+      "post": {
+        "summary": "Generate a weekly Journal Club Markdown and PDF slide deck",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Generated pack metadata, Markdown preview, and download URLs"
+          }
+        }
+      }
+    },
+    "/api/groups/{group_id}/journal-club/{pack_id}/email": {
+      "post": {
+        "summary": "Email a Journal Club pack with PDF slide attachment to group members",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delivery summary"
+          }
+        }
+      }
+    },
+    "/api/journal-club/{pack_id}": {
+      "get": {
+        "summary": "Get Journal Club pack details and Markdown content",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pack detail"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a saved Journal Club pack",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/journal-club/{pack_id}/download": {
+      "get": {
+        "summary": "Download a Journal Club pack as PDF slides or Marp Markdown",
+        "tags": [
+          "Journal Club"
+        ],
+        "parameters": [
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pdf",
+                "md"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PDF or Markdown file"
           }
         }
       }

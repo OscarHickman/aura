@@ -36,7 +36,7 @@ jest.mock('lucide-react-native', () => {
     'Search', 'Sparkles', 'Bookmark', 'ThumbsUp', 'ThumbsDown', 'ChevronRight',
     'Check', 'Trash2', 'BookOpen', 'ExternalLink', 'RefreshCw', 'MessageSquare',
     'RotateCcw', 'RotateCw', 'Volume2', 'Compass', 'TrendingUp', 'Calendar', 'AlertTriangle', 'X', 'Flame', 'Clock',
-    'Copy', 'Plus', 'Layers', 'FileText', 'StickyNote', 'FolderPlus', 'Send'
+    'Copy', 'Plus', 'Layers', 'FileText', 'StickyNote', 'FolderPlus', 'Send', 'Users'
   ].map(name => [name, icon]));
 });
 
@@ -50,6 +50,14 @@ jest.mock('../../api/client', () => ({ api: {
   getUserClusters: jest.fn().mockResolvedValue({ clusters: [], total: 0 }),
   syncZotero: jest.fn().mockResolvedValue({ ok: true }),
   comparePapers: jest.fn().mockResolvedValue({ ok: true, matrix: [], synthesis_markdown: '' }),
+  getPaperMultimodal: jest.fn().mockResolvedValue({
+    arxiv_id: '2401.1', source_type: 'arxiv_source', constraints: [], equations: [], figures: [], contour_planes: [],
+  }),
+  getGroups: jest.fn().mockResolvedValue({ my_groups: [], all_groups: [], role_weights: {} }),
+  getGroupConsensus: jest.fn().mockResolvedValue({ ok: true, papers: [], total_group_weight: 0 }),
+  generateJournalClubPack: jest.fn().mockResolvedValue({
+    ok: true, title: 'Weekly Deck', week_label: '2026-W50', slide_count: 3, markdown_content: '# Slide 1',
+  }),
 } }));
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
@@ -185,5 +193,44 @@ it('PaperDetailScreen supports reading mode switch, BibTeX copy, and similar pap
   // Similar papers displayed
   expect(screen.getByText('Similar Papers (1)')).toBeTruthy();
   expect(screen.getByText('Paper 2')).toBeTruthy();
+});
+
+it('IntelScreen Lab Groups tab renders consensus feed and generates a Journal Club deck', async () => {
+  mockApi.getBriefs.mockResolvedValue({ briefs: [] });
+  mockApi.getGroups.mockResolvedValue({
+    my_groups: [{ id: 1, name: 'Durham Cosmology Lab', role: 'supervisor', weight: 2.0 }],
+    all_groups: [{ id: 1, name: 'Durham Cosmology Lab' }],
+    role_weights: { supervisor: 2.0, member: 1.0 },
+  });
+  mockApi.getGroupConsensus.mockResolvedValue({
+    ok: true,
+    total_group_weight: 4.7,
+    papers: [
+      {
+        arxiv_id: '2601.10001',
+        title: 'SBI DESI Clustering Paper',
+        consensus_percent: 96,
+        consensus_badge: 'Strong Consensus',
+        weighted_rating: 4.8,
+        rater_count: 3,
+        raters: [],
+      },
+    ],
+  });
+  mockApi.generateJournalClubPack.mockResolvedValue({
+    ok: true,
+    id: 1,
+    title: 'Durham Weekly Deck',
+    week_label: '2026-W50',
+    slide_count: 4,
+    markdown_content: '# Durham Weekly Deck',
+  });
+
+  await render(<IntelScreen navigation={navigation} />);
+  await fireEvent.press(screen.getByText('Lab Groups'));
+  await screen.findByText('SBI DESI Clustering Paper');
+  await fireEvent.press(screen.getByText('Journal Club Deck'));
+  await screen.findByText('Durham Weekly Deck');
+  expect(mockApi.generateJournalClubPack).toHaveBeenCalledWith(1, { limit: 5 });
 });
 

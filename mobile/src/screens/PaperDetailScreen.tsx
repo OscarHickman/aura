@@ -35,7 +35,9 @@ import {
 import { theme } from '../constants/theme';
 import { api } from '../api/client';
 import { RecoveryView } from '../components/RecoveryView';
-import { Paper, Note, Collection } from '../types';
+import { ContourPlot2D } from '../components/ContourPlot2D';
+import { Paper, Note, Collection, PaperMultimodalData } from '../types';
+import { edgeInference, LocalScoreResult } from '../services/edgeInference';
 
 interface PaperDetailScreenProps {
   route: any;
@@ -74,6 +76,30 @@ export const PaperDetailScreen: React.FC<PaperDetailScreenProps> = ({ route, nav
   const [isCollectionModalVisible, setIsCollectionModalVisible] = useState<boolean>(false);
   const [newCollectionName, setNewCollectionName] = useState<string>('');
   const [isCreatingCollection, setIsCreatingCollection] = useState<boolean>(false);
+
+  // Multimodal & on-device edge score state
+  const [multimodal, setMultimodal] = useState<PaperMultimodalData | null>(null);
+  const [isLoadingMultimodal, setIsLoadingMultimodal] = useState<boolean>(false);
+  const [localScore, setLocalScore] = useState<LocalScoreResult | null>(null);
+
+  const handleLoadMultimodal = async () => {
+    if (!paper || isLoadingMultimodal) return;
+    setIsLoadingMultimodal(true);
+    try {
+      const data = await api.getPaperMultimodal(paper.arxiv_id);
+      setMultimodal(data);
+    } catch (e: any) {
+      Alert.alert('Extraction Error', e.message || 'Could not extract contours and equations.');
+    } finally {
+      setIsLoadingMultimodal(false);
+    }
+  };
+
+  const handleLocalEdgeScore = async () => {
+    if (!paper) return;
+    const res = await edgeInference.scorePaperLocally(paper);
+    setLocalScore(res);
+  };
 
   const loadNotes = useCallback(async () => {
     try {
@@ -396,6 +422,56 @@ export const PaperDetailScreen: React.FC<PaperDetailScreenProps> = ({ route, nav
           <Text style={styles.summaryText}>{paper.summary}</Text>
         </View>
       )}
+
+      {/* Cosmological Constraints, Equations & On-Device Edge Score */}
+      <View style={styles.summarySection}>
+        <View style={[styles.sectionHeader, { justifyContent: 'space-between' }]}>
+          <Text style={styles.sectionTitle}>Contours, Equations &amp; Edge Score</Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity style={styles.linkButton} onPress={handleLocalEdgeScore}>
+              <Text style={styles.linkButtonText}>Edge Score</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.linkButton}
+              onPress={handleLoadMultimodal}
+              disabled={isLoadingMultimodal}
+            >
+              {isLoadingMultimodal ? (
+                <ActivityIndicator size="small" color={theme.colors.primaryLight} />
+              ) : (
+                <Text style={styles.linkButtonText}>Contours</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+        {localScore && (
+          <Text style={styles.summaryText}>
+            On-Device Score: {Math.round(localScore.score * 100)}% ({localScore.backend}, {localScore.latencyMs}ms)
+            {localScore.matchedCluster ? ` • Cluster: ${localScore.matchedCluster}` : ''}
+          </Text>
+        )}
+        {multimodal && (
+          <View style={{ marginTop: 8 }}>
+            {multimodal.constraints?.slice(0, 4).map((c, idx) => (
+              <Text key={`c-${idx}`} style={styles.summaryText}>
+                • {c.label} {c.upper_limit ? `< ${c.value}` : `= ${c.value} +${c.error_plus}/-${c.error_minus}`} {c.unit}
+                {c.planck_tension_sigma !== null ? ` (${c.planck_tension_sigma}σ vs Planck)` : ''}
+              </Text>
+            ))}
+            {multimodal.contour_planes?.slice(0, 2).map((plane) => (
+              <ContourPlot2D key={plane.id} plane={plane} />
+            ))}
+            {multimodal.equations?.slice(0, 2).map((eq, idx) => (
+              <Text key={`eq-${idx}`} style={[styles.summaryText, { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 12 }]}>
+                Eq: {eq.latex}
+              </Text>
+            ))}
+            {(!multimodal.constraints?.length && !multimodal.equations?.length) && (
+              <Text style={styles.summaryText}>No explicit parameter constraints extracted ({multimodal.source_type}).</Text>
+            )}
+          </View>
+        )}
+      </View>
 
       {/* Reading Modes: Abstract / Grad Student / Expert */}
       <View style={styles.readingModeContainer}>

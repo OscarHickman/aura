@@ -511,6 +511,146 @@ def cmd_refresh_github_metadata(args, config):
     engine.close()
 
 
+def cmd_journal_club(args, config):
+    """CLI handler for generating a weekly Journal Club briefing pack (PDF + Markdown)."""
+    from aura.groups import GroupConsensusEngine
+    from aura.journal_club import JournalClubPackGenerator
+    from aura.recommender import RecommendationEngine
+
+    engine = RecommendationEngine(
+        data_dir=config.get("data_dir", "data"),
+        categories=config.get("categories", ["astro-ph.CO", "astro-ph.GA"]),
+        embedding_model=config.get("embedding_model", "all-MiniLM-L6-v2"),
+        sources_config=config.get("sources", {}),
+    )
+    try:
+        group_name = "AURA Research Group"
+        members_count = 0
+        if args.group_id is not None:
+            consensus = GroupConsensusEngine(engine.db).get_consensus_feed(args.group_id, limit=args.limit)
+            if not consensus.get("ok"):
+                print(f"Error: Group {args.group_id} not found.")
+                sys.exit(1)
+            group_name = consensus["group"]["name"]
+            members_count = len(consensus["members"])
+            papers = consensus["papers"]
+            slug_prefix = f"group_{args.group_id}"
+        else:
+            papers = engine.get_recommendations(limit=args.limit, unrated_only=False)
+            slug_prefix = "personal"
+
+        generator = JournalClubPackGenerator(data_dir=engine.data_dir)
+        pack = generator.generate_pack(
+            papers=papers,
+            group_name=group_name,
+            title=args.title,
+            members_count=members_count,
+            slug_prefix=slug_prefix,
+        )
+        if not pack.get("ok"):
+            print(f"Error: {pack.get('error')}")
+            sys.exit(1)
+
+        engine.db.save_journal_club_pack(
+            title=pack["title"],
+            week_label=pack["week_label"],
+            paper_ids=pack["paper_ids"],
+            markdown_content=pack["markdown_content"],
+            group_id=args.group_id,
+            markdown_filename=pack["markdown_filename"],
+            pdf_filename=pack["pdf_filename"],
+        )
+        print(f"Generated Journal Club Pack: {pack['title']}")
+        print(f"  Slides:   {pack['slide_count']} ({pack['papers_count']} papers)")
+        print(f"  Markdown: {generator.output_dir / pack['markdown_filename']}")
+        print(f"  PDF:      {generator.output_dir / pack['pdf_filename']}")
+        if getattr(args, "email", False):
+            from aura.email_digest import send_journal_club_pack_email
+
+            recipients = (
+                [m["email"] for m in consensus["members"] if m.get("email")]
+                if args.group_id is not None
+                else []
+            )
+            pdf_path = generator.get_pack_file_path(pack["pdf_filename"])
+            em_res = send_journal_club_pack_email(
+                pack,
+                group_name,
+                recipients,
+                pdf_path=pdf_path,
+                email_config_path=args.email_config,
+            )
+            if em_res.get("ok"):
+                print(f"  Emailed:  {em_res['sent_count']}/{em_res['total_recipients']} recipients")
+            else:
+                print(f"  Email skipped/failed: {em_res.get('error')}")
+    finally:
+        engine.close()
+
+
+def cmd_extract_multimodal(args, config):
+    """CLI handler for extracting figures, LaTeX equations, and cosmological constraints."""
+    from aura.multimodal import MultimodalExtractor
+    from aura.recommender import RecommendationEngine
+
+    engine = RecommendationEngine(
+        data_dir=config.get("data_dir", "data"),
+        categories=config.get("categories", ["astro-ph.CO", "astro-ph.GA"]),
+        embedding_model=config.get("embedding_model", "all-MiniLM-L6-v2"),
+        sources_config=config.get("sources", {}),
+    )
+    try:
+        paper = engine.db.get_paper(args.arxiv_id)
+        if not paper:
+            print(f"Paper {args.arxiv_id} not found in database.")
+            sys.exit(1)
+        extractor = MultimodalExtractor(data_dir=engine.data_dir)
+        res = extractor.extract_paper(paper, allow_network=not args.offline)
+        engine.db.save_paper_extraction(
+            arxiv_id=args.arxiv_id,
+            source_type=res["source_type"],
+            equations=res["equations"],
+            figures=res["figures"],
+            constraints=res["constraints"],
+        )
+        print(f"Extracted multimodal artefacts for {args.arxiv_id} ({res['source_type']}):")
+        print(f"  Constraints: {len(res['constraints'])}")
+        print(f"  Equations:   {len(res['equations'])}")
+        print(f"  Figures:     {len(res['figures'])}")
+    finally:
+        engine.close()
+
+
+def cmd_export_edge(args, config):
+    """CLI handler for exporting a user's on-device edge preference profile and ONNX head."""
+    import json
+    from aura.edge_inference import build_user_edge_profile, export_preference_head_onnx
+    from aura.recommender import RecommendationEngine
+
+    engine = RecommendationEngine(
+        data_dir=config.get("data_dir", "data"),
+        categories=config.get("categories", ["astro-ph.CO", "astro-ph.GA"]),
+        embedding_model=config.get("embedding_model", "all-MiniLM-L6-v2"),
+        sources_config=config.get("sources", {}),
+    )
+    try:
+        edge_dir = engine.data_dir / "edge"
+        edge_dir.mkdir(parents=True, exist_ok=True)
+        profile = build_user_edge_profile(engine, user_id=args.user_id)
+        profile_path = edge_dir / f"edge_profile_user_{args.user_id}.json"
+        profile_path.write_text(json.dumps(profile, indent=2), encoding="utf-8")
+        print(f"Exported edge profile to {profile_path}")
+
+        onnx_path = edge_dir / f"preference_user_{args.user_id}.onnx"
+        onnx_res = export_preference_head_onnx(engine.get_user_preference_model(args.user_id), onnx_path)
+        if onnx_res.get("ok"):
+            print(f"Exported ONNX preference head to {onnx_path} ({onnx_res['size_bytes']} bytes)")
+        else:
+            print(f"ONNX export skipped ({onnx_res.get('error')}); JSON MLP weights included in profile.")
+    finally:
+        engine.close()
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="AURA - Personalised arXiv Recommender"
@@ -649,6 +789,36 @@ def main():
         help="Force refresh even if updated within the last 24 hours"
     )
 
+    # journal-club
+    jc_parser = subparsers.add_parser(
+        "journal-club",
+        help="Generate weekly PDF and Markdown briefing slide decks for journal club",
+    )
+    jc_parser.add_argument("--group-id", type=int, default=None, help="Optional research group ID")
+    jc_parser.add_argument("--limit", type=int, default=5, help="Number of papers to include")
+    jc_parser.add_argument("--title", default=None, help="Optional deck title")
+    jc_parser.add_argument("--email", action="store_true", help="Also email PDF pack to group members")
+    jc_parser.add_argument(
+        "--email-config",
+        default="user_credentials/email_config.json",
+        help="Path to email config JSON",
+    )
+
+    # extract-multimodal
+    mm_parser = subparsers.add_parser(
+        "extract-multimodal",
+        help="Extract figures, LaTeX equations, and cosmological parameter constraints for a paper",
+    )
+    mm_parser.add_argument("arxiv_id", help="arXiv ID of the paper in the database")
+    mm_parser.add_argument("--offline", action="store_true", help="Skip downloading source tarball/PDF")
+
+    # export-edge
+    edge_parser = subparsers.add_parser(
+        "export-edge",
+        help="Export compact on-device preference profile and optional ONNX head for mobile",
+    )
+    edge_parser.add_argument("--user-id", type=int, default=1, help="User ID to export")
+
     args = parser.parse_args()
 
     # Setup logging
@@ -682,6 +852,9 @@ def main():
         "import": cmd_import,
         "export": cmd_export,
         "refresh-github-metadata": cmd_refresh_github_metadata,
+        "journal-club": cmd_journal_club,
+        "extract-multimodal": cmd_extract_multimodal,
+        "export-edge": cmd_export_edge,
     }
 
     commands[args.command](args, config)

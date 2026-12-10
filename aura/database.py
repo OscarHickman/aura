@@ -81,6 +81,7 @@ class PaperDatabase:
                 group_id INTEGER NOT NULL,
                 user_id INTEGER NOT NULL,
                 role TEXT DEFAULT 'member',
+                weight REAL DEFAULT 1.0,
                 joined_at TEXT NOT NULL,
                 FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -314,6 +315,32 @@ class PaperDatabase:
                 UNIQUE(user_id, device_token)
             );
             CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_push_tokens(user_id);
+
+            CREATE TABLE IF NOT EXISTS paper_extractions (
+                arxiv_id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL DEFAULT 'abstract_only',
+                equations_json TEXT NOT NULL DEFAULT '[]',
+                figures_json TEXT NOT NULL DEFAULT '[]',
+                constraints_json TEXT NOT NULL DEFAULT '[]',
+                extracted_at TEXT NOT NULL,
+                FOREIGN KEY (arxiv_id) REFERENCES papers(arxiv_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS journal_club_packs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_id INTEGER,
+                created_by INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                week_label TEXT NOT NULL,
+                paper_ids_json TEXT NOT NULL DEFAULT '[]',
+                markdown_content TEXT NOT NULL,
+                markdown_filename TEXT,
+                pdf_filename TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_jc_packs_group ON journal_club_packs(group_id);
         """)
 
         self.conn.commit()
@@ -435,6 +462,32 @@ class PaperDatabase:
                 UNIQUE(user_id, device_token)
             );
             CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_push_tokens(user_id);
+
+            CREATE TABLE IF NOT EXISTS paper_extractions (
+                arxiv_id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL DEFAULT 'abstract_only',
+                equations_json TEXT NOT NULL DEFAULT '[]',
+                figures_json TEXT NOT NULL DEFAULT '[]',
+                constraints_json TEXT NOT NULL DEFAULT '[]',
+                extracted_at TEXT NOT NULL,
+                FOREIGN KEY (arxiv_id) REFERENCES papers(arxiv_id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS journal_club_packs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_id INTEGER,
+                created_by INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                week_label TEXT NOT NULL,
+                paper_ids_json TEXT NOT NULL DEFAULT '[]',
+                markdown_content TEXT NOT NULL,
+                markdown_filename TEXT,
+                pdf_filename TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_jc_packs_group ON journal_club_packs(group_id);
         """)
         self.conn.commit()
 
@@ -458,6 +511,34 @@ class PaperDatabase:
         self._add_column_if_missing("users", "unsubscribe_token", "TEXT DEFAULT NULL")
         self._add_column_if_missing("papers", "citations_fetched", "INTEGER DEFAULT 0")
         self._add_column_if_missing("api_tokens", "expires_at", "TEXT")
+        self._add_column_if_missing("group_members", "weight", "REAL DEFAULT 1.0")
+        self.conn.executescript("""
+            CREATE TABLE IF NOT EXISTS paper_extractions (
+                arxiv_id TEXT PRIMARY KEY,
+                source_type TEXT NOT NULL DEFAULT 'abstract_only',
+                equations_json TEXT NOT NULL DEFAULT '[]',
+                figures_json TEXT NOT NULL DEFAULT '[]',
+                constraints_json TEXT NOT NULL DEFAULT '[]',
+                extracted_at TEXT NOT NULL,
+                FOREIGN KEY (arxiv_id) REFERENCES papers(arxiv_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS journal_club_packs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                group_id INTEGER,
+                created_by INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                week_label TEXT NOT NULL,
+                paper_ids_json TEXT NOT NULL DEFAULT '[]',
+                markdown_content TEXT NOT NULL,
+                markdown_filename TEXT,
+                pdf_filename TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (group_id) REFERENCES groups(id) ON DELETE CASCADE,
+                FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_jc_packs_group ON journal_club_packs(group_id);
+        """)
+        self.conn.commit()
         try:
             self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_unsubscribe_token ON users(unsubscribe_token)")
             self.conn.commit()
@@ -930,6 +1011,16 @@ class PaperDatabase:
             embedding = np.frombuffer(row["embedding"], dtype=np.float32)
             results.append((paper, embedding))
         return results
+
+    def get_embedding(self, arxiv_id: str) -> Optional[np.ndarray]:
+        """Return the float32 embedding vector for a single paper, or None."""
+        row = self.conn.execute(
+            "SELECT embedding FROM papers WHERE arxiv_id = ? AND embedding IS NOT NULL",
+            (arxiv_id,),
+        ).fetchone()
+        if not row or row["embedding"] is None:
+            return None
+        return np.frombuffer(row["embedding"], dtype=np.float32)
 
     def rate_paper(self, arxiv_id: str, rating: int, user_id: int = 1) -> bool:
         """Rate a paper: 1-5 for stars, -1 for skip.
@@ -2117,18 +2208,75 @@ class PaperDatabase:
         ).fetchone()
         return dict(row) if row else None
 
-    def add_group_member(self, group_id: int, user_id: int, role: str = "member") -> bool:
-        """Add a member to a group. Returns True if added."""
+    def add_group_member(
+        self,
+        group_id: int,
+        user_id: int,
+        role: str = "member",
+        weight: Optional[float] = None,
+    ) -> bool:
+        """Add a member to a group with optional role-based weighting. Returns True if added."""
         now = utcnow().isoformat()
+        role_defaults = {
+            "supervisor": 2.0,
+            "pi": 2.0,
+            "collaborator": 1.5,
+            "postdoc": 1.4,
+            "phd_student": 1.2,
+            "member": 1.0,
+        }
+        resolved_role = (role or "member").strip().lower()
+        resolved_weight = float(weight) if weight is not None else role_defaults.get(resolved_role, 1.0)
+        resolved_weight = max(0.1, min(10.0, resolved_weight))
         try:
             self.conn.execute(
-                "INSERT OR IGNORE INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)",
-                (group_id, user_id, role, now),
+                "INSERT OR IGNORE INTO group_members (group_id, user_id, role, weight, joined_at) VALUES (?, ?, ?, ?, ?)",
+                (group_id, user_id, resolved_role, resolved_weight, now),
             )
             self.conn.commit()
             return True
         except sqlite3.Error as e:
             logger.error(f"Failed to add user {user_id} to group {group_id}: {e}")
+            return False
+
+    def update_group_member_role(
+        self,
+        group_id: int,
+        user_id: int,
+        role: Optional[str] = None,
+        weight: Optional[float] = None,
+    ) -> bool:
+        """Update a group member's role and/or consensus weight."""
+        role_defaults = {
+            "supervisor": 2.0,
+            "pi": 2.0,
+            "collaborator": 1.5,
+            "postdoc": 1.4,
+            "phd_student": 1.2,
+            "member": 1.0,
+        }
+        try:
+            row = self.conn.execute(
+                "SELECT role, weight FROM group_members WHERE group_id = ? AND user_id = ?",
+                (group_id, user_id),
+            ).fetchone()
+            if not row:
+                return False
+            new_role = (role.strip().lower() if role else row["role"]) or "member"
+            if weight is not None:
+                new_weight = max(0.1, min(10.0, float(weight)))
+            elif role is not None:
+                new_weight = role_defaults.get(new_role, 1.0)
+            else:
+                new_weight = float(row["weight"] if row["weight"] is not None else 1.0)
+            self.conn.execute(
+                "UPDATE group_members SET role = ?, weight = ? WHERE group_id = ? AND user_id = ?",
+                (new_role, new_weight, group_id, user_id),
+            )
+            self.conn.commit()
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to update role for user {user_id} in group {group_id}: {e}")
             return False
 
     def remove_group_member(self, group_id: int, user_id: int) -> bool:
@@ -2145,14 +2293,35 @@ class PaperDatabase:
             return False
 
     def get_group_members(self, group_id: int) -> list[dict]:
-        """List all members of a group with their role and email."""
+        """List all members of a group with their role, consensus weight, and email."""
         rows = self.conn.execute(
             """
-            SELECT u.id, u.email, u.is_admin, gm.role, gm.joined_at
+            SELECT u.id, u.email, u.is_admin, gm.role, COALESCE(gm.weight, 1.0) AS weight, gm.joined_at
             FROM group_members gm
             JOIN users u ON gm.user_id = u.id
             WHERE gm.group_id = ?
-            ORDER BY gm.joined_at ASC
+            ORDER BY COALESCE(gm.weight, 1.0) DESC, gm.joined_at ASC
+            """,
+            (group_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_group_member_ratings(self, group_id: int) -> list[dict]:
+        """Return latest rating per (member, paper) across all members of a group."""
+        rows = self.conn.execute(
+            """
+            SELECT r.arxiv_id, r.user_id, r.rating, r.rated_at,
+                   u.email, gm.role, COALESCE(gm.weight, 1.0) AS weight
+            FROM ratings r
+            INNER JOIN (
+                SELECT user_id, arxiv_id, MAX(id) AS max_id
+                FROM ratings
+                GROUP BY user_id, arxiv_id
+            ) latest ON r.id = latest.max_id
+            JOIN group_members gm ON r.user_id = gm.user_id
+            JOIN users u ON r.user_id = u.id
+            WHERE gm.group_id = ?
+            ORDER BY r.rated_at DESC
             """,
             (group_id,),
         ).fetchall()
@@ -3221,6 +3390,168 @@ class PaperDatabase:
         except sqlite3.Error as e:
             logger.error(f"Failed to delete stale device tokens: {e}")
             return 0
+
+    # ------------------------------------------------------------------
+    # Multimodal Paper Extractions & Journal Club Packs
+    # ------------------------------------------------------------------
+
+    def save_paper_extraction(
+        self,
+        arxiv_id: str,
+        source_type: str,
+        equations: list[dict],
+        figures: list[dict],
+        constraints: list[dict],
+    ) -> bool:
+        """Persist extracted figures, LaTeX equations, and cosmological parameter constraints."""
+        now = utcnow().isoformat()
+        try:
+            self.conn.execute(
+                """
+                INSERT INTO paper_extractions (
+                    arxiv_id, source_type, equations_json, figures_json, constraints_json, extracted_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(arxiv_id) DO UPDATE SET
+                    source_type = excluded.source_type,
+                    equations_json = excluded.equations_json,
+                    figures_json = excluded.figures_json,
+                    constraints_json = excluded.constraints_json,
+                    extracted_at = excluded.extracted_at
+                """,
+                (
+                    arxiv_id,
+                    source_type,
+                    json.dumps(equations),
+                    json.dumps(figures),
+                    json.dumps(constraints),
+                    now,
+                ),
+            )
+            self.conn.commit()
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save paper extraction for {arxiv_id}: {e}")
+            return False
+
+    def get_paper_extraction(self, arxiv_id: str) -> Optional[dict]:
+        """Retrieve cached multimodal extraction results for a paper."""
+        row = self.conn.execute(
+            "SELECT * FROM paper_extractions WHERE arxiv_id = ?",
+            (arxiv_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        try:
+            d["equations"] = json.loads(d.pop("equations_json", "[]") or "[]")
+        except (json.JSONDecodeError, TypeError):
+            d["equations"] = []
+        try:
+            d["figures"] = json.loads(d.pop("figures_json", "[]") or "[]")
+        except (json.JSONDecodeError, TypeError):
+            d["figures"] = []
+        try:
+            d["constraints"] = json.loads(d.pop("constraints_json", "[]") or "[]")
+        except (json.JSONDecodeError, TypeError):
+            d["constraints"] = []
+        return d
+
+    def save_journal_club_pack(
+        self,
+        title: str,
+        week_label: str,
+        paper_ids: list[str],
+        markdown_content: str,
+        group_id: Optional[int] = None,
+        created_by: int = 1,
+        markdown_filename: Optional[str] = None,
+        pdf_filename: Optional[str] = None,
+    ) -> Optional[int]:
+        """Persist a generated journal club pack record."""
+        now = utcnow().isoformat()
+        try:
+            cur = self.conn.execute(
+                """
+                INSERT INTO journal_club_packs (
+                    group_id, created_by, title, week_label, paper_ids_json,
+                    markdown_content, markdown_filename, pdf_filename, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    group_id,
+                    created_by,
+                    title,
+                    week_label,
+                    json.dumps(paper_ids),
+                    markdown_content,
+                    markdown_filename,
+                    pdf_filename,
+                    now,
+                ),
+            )
+            self.conn.commit()
+            return cur.lastrowid
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save journal club pack: {e}")
+            return None
+
+    def get_journal_club_packs(
+        self, group_id: Optional[int] = None, limit: int = 20
+    ) -> list[dict]:
+        """List saved journal club packs, optionally filtered by group."""
+        if group_id is not None:
+            rows = self.conn.execute(
+                """
+                SELECT * FROM journal_club_packs
+                WHERE group_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (group_id, limit),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                """
+                SELECT * FROM journal_club_packs
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            try:
+                d["paper_ids"] = json.loads(d.pop("paper_ids_json", "[]") or "[]")
+            except (json.JSONDecodeError, TypeError):
+                d["paper_ids"] = []
+            out.append(d)
+        return out
+
+    def get_journal_club_pack(self, pack_id: int) -> Optional[dict]:
+        """Retrieve a single journal club pack by ID."""
+        row = self.conn.execute(
+            "SELECT * FROM journal_club_packs WHERE id = ?",
+            (pack_id,),
+        ).fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        try:
+            d["paper_ids"] = json.loads(d.pop("paper_ids_json", "[]") or "[]")
+        except (json.JSONDecodeError, TypeError):
+            d["paper_ids"] = []
+        return d
+
+    def delete_journal_club_pack(self, pack_id: int) -> bool:
+        """Delete a journal club pack record by ID."""
+        try:
+            cur = self.conn.execute("DELETE FROM journal_club_packs WHERE id = ?", (pack_id,))
+            self.conn.commit()
+            return cur.rowcount > 0
+        except sqlite3.Error as e:
+            logger.error(f"Failed to delete journal club pack {pack_id}: {e}")
+            return False
 
     def close(self) -> None:
         """Close the database connection."""

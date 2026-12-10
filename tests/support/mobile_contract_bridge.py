@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from werkzeug.security import generate_password_hash  # noqa: E402
 from aura.database import PaperDatabase  # noqa: E402
+from aura.model import PreferenceModel  # noqa: E402
 from aura.web.app import create_app  # noqa: E402
 
 
@@ -23,12 +24,17 @@ def main():
         db = PaperDatabase(Path(directory) / "papers.db")
         db.create_user("contract@aura.test", generate_password_hash("contract-password"))
         db.add_paper({
-            "arxiv_id": "2401.00001", "title": "Contract paper", "abstract": "A test abstract.",
+            "arxiv_id": "2401.00001", "title": "Contract paper", "abstract": "A test abstract with S_8 = 0.80 +/- 0.02.",
             "authors": ["A Researcher"], "categories": ["astro-ph.CO"],
             "published": "2026-01-01T00:00:00Z",
         })
         engine = Mock()
         engine.db = db
+        engine.data_dir = Path(directory)
+        engine.embedding_model = "all-MiniLM-L6-v2"
+        pref_model = PreferenceModel(Path(directory) / "pref.pt", embedding_dim=384)
+        engine.get_user_preference_model.return_value = pref_model
+        engine.get_user_clusters.return_value = []
         engine.get_recommendations.side_effect = lambda **kwargs: db.get_papers(limit=kwargs["limit"])
         engine.get_similar_papers.return_value = []
         engine.ask_paper_question.return_value = iter(["The ", "contract ", "answer."])

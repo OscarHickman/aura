@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ group.name }} — AURA{% endblock %}
 {% block content %}
-<div class="d-flex align-items-center justify-content-between mb-3">
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
   <div>
     <nav aria-label="breadcrumb">
       <ol class="breadcrumb mb-1">
@@ -12,63 +12,268 @@
     <h2 class="mb-0">{{ group.name }}</h2>
     {% if group.description %}<p class="text-muted mb-0">{{ group.description }}</p>{% endif %}
   </div>
-  {% if is_member %}
-  <button class="btn btn-outline-danger btn-sm" onclick="leaveGroup({{ group.id }})">Leave Group</button>
-  {% else %}
-  <button class="btn btn-primary btn-sm" onclick="joinGroup({{ group.id }})">Join Group</button>
-  {% endif %}
+  <div class="d-flex gap-2 align-items-center">
+    <button class="btn btn-info btn-sm text-white" id="open-jc-modal-btn" data-bs-toggle="modal" data-bs-target="#journalClubModal">
+      <i class="bi bi-easel2 me-1"></i>Generate Journal Club Pack
+    </button>
+    {% if is_member %}
+    <button class="btn btn-outline-danger btn-sm" onclick="leaveGroup({{ group.id }})">Leave Group</button>
+    {% else %}
+    <button class="btn btn-primary btn-sm" onclick="joinGroup({{ group.id }})">Join Group</button>
+    {% endif %}
+  </div>
 </div>
 
-<div class="row">
-  <div class="col-md-3">
-    <div class="card border-secondary mb-3">
-      <div class="card-header"><i class="bi bi-people me-1"></i>Members ({{ members | length }})</div>
+<div class="row g-3">
+  <!-- Left Sidebar: Members, Differential Weights & Journal Club Packs -->
+  <div class="col-lg-4">
+    <div class="card border-secondary mb-3" id="group-members-card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-people me-1"></i>Members ({{ members | length }})</span>
+        <span class="badge bg-dark border border-secondary text-info" title="Total group voting weight">
+          Σw = {{ total_group_weight }}
+        </span>
+      </div>
       <div class="list-group list-group-flush">
         {% for m in members %}
-        <div class="list-group-item border-secondary d-flex justify-content-between align-items-center py-2">
-          <div>
-            <div class="small fw-semibold">{{ m.email }}</div>
-            <span class="badge bg-secondary" style="font-size:0.65rem">{{ m.role }}</span>
+        <div class="list-group-item border-secondary py-2" data-member-id="{{ m.id }}">
+          <div class="d-flex justify-content-between align-items-start gap-2">
+            <div>
+              <div class="small fw-semibold">{{ m.email }}</div>
+              <div class="d-flex align-items-center gap-1 mt-1">
+                <span class="badge {% if m.role in ['supervisor', 'pi'] %}bg-warning text-dark{% elif m.role == 'collaborator' %}bg-info text-dark{% else %}bg-secondary{% endif %}" style="font-size:0.7rem">
+                  {{ m.role | replace('_', ' ') | title }}
+                </span>
+                <span class="badge bg-dark border border-secondary text-light" style="font-size:0.7rem">
+                  {{ "%.1f" | format(m.weight or 1.0) }}× weight
+                </span>
+              </div>
+            </div>
+            {% if current_user.is_admin and m.id != current_user.id %}
+            <button class="btn btn-link text-danger p-0" onclick="removeMember({{ group.id }}, {{ m.id }})" title="Remove">
+              <i class="bi bi-x-circle"></i>
+            </button>
+            {% endif %}
           </div>
-          {% if current_user.is_admin and m.id != current_user.id %}
-          <button class="btn btn-link text-danger p-0" onclick="removeMember({{ group.id }}, {{ m.id }})" title="Remove">
-            <i class="bi bi-x-circle"></i>
-          </button>
+          {% if can_manage_roles %}
+          <div class="d-flex gap-1 mt-2 align-items-center">
+            <select class="form-select form-select-sm bg-dark text-light border-secondary member-role-select" id="role-{{ m.id }}" style="font-size:0.75rem;">
+              {% for r_key, r_w in role_weights.items() %}
+              <option value="{{ r_key }}" {% if m.role == r_key %}selected{% endif %}>
+                {{ r_key | replace('_', ' ') | title }} ({{ r_w }}×)
+              </option>
+              {% endfor %}
+            </select>
+            <input type="number" step="0.1" min="0.1" max="10" class="form-control form-control-sm bg-dark text-light border-secondary" id="weight-{{ m.id }}" value="{{ m.weight or 1.0 }}" style="width: 68px; font-size:0.75rem;" title="Custom weight">
+            <button class="btn btn-outline-info btn-sm py-0 px-2" onclick="updateMemberRole({{ group.id }}, {{ m.id }})" title="Save role & weight">
+              <i class="bi bi-check2"></i>
+            </button>
+          </div>
           {% endif %}
         </div>
         {% endfor %}
       </div>
+      {% if can_manage_roles %}
+      <div class="card-footer border-secondary bg-dark-subtle">
+        <div class="small text-muted mb-1">Add lab member by email</div>
+        <div class="input-group input-group-sm">
+          <input type="email" class="form-control bg-dark text-light border-secondary" id="add-member-email" placeholder="researcher@durham.ac.uk">
+          <select class="form-select bg-dark text-light border-secondary" id="add-member-role" style="max-width: 115px;">
+            {% for r_key, r_w in role_weights.items() %}
+            <option value="{{ r_key }}">{{ r_key | replace('_', ' ') | title }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn btn-outline-info" id="add-member-btn" onclick="addMemberByEmail({{ group.id }})" title="Add member">
+            <i class="bi bi-person-plus"></i>
+          </button>
+        </div>
+        <div id="add-member-feedback" class="small mt-1 d-none"></div>
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Saved Journal Club Packs -->
+    <div class="card border-secondary mb-3" id="journal-club-history-card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-collection-play me-1 text-info"></i>Journal Club Packs</span>
+        <span class="badge bg-secondary" id="jc-pack-count">{{ journal_club_packs | length }}</span>
+      </div>
+      <div class="list-group list-group-flush" id="jc-packs-list">
+        {% if journal_club_packs %}
+        {% for pack in journal_club_packs %}
+        <div class="list-group-item border-secondary py-2">
+          <div class="fw-semibold small">{{ pack.title }}</div>
+          <div class="text-muted" style="font-size:0.75rem;">
+            {{ pack.week_label }} &bull; {{ pack.paper_ids | length }} paper(s) &bull; {{ pack.created_at[:10] }}
+          </div>
+          <div class="d-flex flex-wrap gap-1 mt-2">
+            <button class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="previewSavedPack({{ pack.id }})">
+              <i class="bi bi-eye me-1"></i>Preview
+            </button>
+            <a class="btn btn-outline-danger btn-sm py-0 px-2" href="{{ request.script_root }}/api/journal-club/{{ pack.id }}/download?format=pdf">
+              <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+            </a>
+            <a class="btn btn-outline-info btn-sm py-0 px-2" href="{{ request.script_root }}/api/journal-club/{{ pack.id }}/download?format=md">
+              <i class="bi bi-markdown me-1"></i>MD
+            </a>
+            <button class="btn btn-outline-warning btn-sm py-0 px-2" onclick="emailJournalClubPack({{ group.id }}, {{ pack.id }}, this)" title="Email PDF pack to all group members">
+              <i class="bi bi-envelope"></i>
+            </button>
+          </div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="list-group-item border-secondary text-muted small text-center py-3" id="jc-empty-msg">
+          No journal club packs generated yet. Click <strong>Generate Journal Club Pack</strong> above.
+        </div>
+        {% endif %}
+      </div>
     </div>
   </div>
 
-  <div class="col-md-9">
-    <h5 class="text-muted mb-3">
-      <i class="bi bi-star-fill text-warning me-1"></i>Highly rated by group members
-    </h5>
+  <!-- Right Main Column: Shared Consensus Feed -->
+  <div class="col-lg-8">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <h5 class="mb-0 text-light">
+        <i class="bi bi-diagram-3 text-info me-1"></i>Shared Consensus Feed
+      </h5>
+      <div class="btn-group btn-group-sm" role="group" aria-label="Sort consensus feed">
+        <a href="{{ request.script_root }}/groups/{{ group.id }}?sort=consensus" class="btn {% if sort_by == 'consensus' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">Consensus</a>
+        <a href="{{ request.script_root }}/groups/{{ group.id }}?sort=supervisor_picks" class="btn {% if sort_by == 'supervisor_picks' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">Supervisor Picks</a>
+        <a href="{{ request.script_root }}/groups/{{ group.id }}?sort=contested" class="btn {% if sort_by == 'contested' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">Contested</a>
+        <a href="{{ request.script_root }}/groups/{{ group.id }}?sort=recent" class="btn {% if sort_by == 'recent' %}btn-info text-white{% else %}btn-outline-secondary{% endif %}">Recent</a>
+      </div>
+    </div>
+
     {% if papers %}
+    <div class="d-flex justify-content-between align-items-center mb-2 small text-muted">
+      <span>Tick papers to include them in a custom Journal Club pack (or leave unticked to use top consensus papers).</span>
+      <span id="jc-selected-counter" class="badge bg-secondary">0 selected</span>
+    </div>
     {% for paper in papers %}
-    <div class="card border-secondary mb-2">
-      <div class="card-body py-2">
-        <h6 class="mb-1">
-          <a href="{{ request.script_root }}/papers/{{ paper.arxiv_id }}" class="text-decoration-none">{{ paper.title }}</a>
-          <span class="badge bg-warning text-dark ms-1">&#9733; {{ paper.best_rating }}</span>
-        </h6>
-        <div class="text-muted small">
-          {% if paper.authors %}{{ paper.authors[:2] | join(', ') }}{% if paper.authors | length > 2 %} et al.{% endif %}{% endif %}
-          &mdash; {{ paper.published[:10] }}
+    <div class="card border-secondary mb-3 consensus-paper-card">
+      <div class="card-body py-3">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+          <div class="form-check mt-1">
+            <input class="form-check-input jc-paper-checkbox" type="checkbox" value="{{ paper.arxiv_id }}" id="jc-chk-{{ loop.index }}" onchange="updateJcSelectionCount()">
+          </div>
+          <div class="flex-grow-1">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <h6 class="mb-0">
+                <a href="{{ request.script_root }}/papers/{{ paper.arxiv_id }}" class="text-decoration-none text-light">{{ paper.title }}</a>
+              </h6>
+              {% if paper.consensus_badge == 'Strong Consensus' %}
+              <span class="badge bg-success"><i class="bi bi-check2-all me-1"></i>Strong Consensus</span>
+              {% elif paper.consensus_badge == 'Supervisor Pick' %}
+              <span class="badge bg-warning text-dark"><i class="bi bi-award-fill me-1"></i>Supervisor Pick</span>
+              {% elif paper.consensus_badge == 'Contested' %}
+              <span class="badge bg-danger"><i class="bi bi-lightning-fill me-1"></i>Contested</span>
+              {% elif paper.consensus_badge == 'Group Discovery' %}
+              <span class="badge bg-info text-dark"><i class="bi bi-compass me-1"></i>Group Discovery</span>
+              {% else %}
+              <span class="badge bg-secondary">{{ paper.consensus_badge }}</span>
+              {% endif %}
+            </div>
+            <div class="text-muted small mb-2">
+              {% if paper.authors %}{{ paper.authors[:3] | join(', ') }}{% if paper.authors | length > 3 %} et al.{% endif %}{% endif %}
+              &mdash; {{ paper.published[:10] }} &bull; <code>{{ paper.arxiv_id }}</code>
+            </div>
+
+            <!-- Consensus Score Bar & Metrics -->
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+              <div style="min-width: 160px;">
+                <div class="d-flex justify-content-between small">
+                  <span class="text-muted">Consensus Affinity</span>
+                  <strong class="text-info">{{ paper.consensus_percent }}%</strong>
+                </div>
+                <div class="progress bg-dark" style="height: 6px;">
+                  <div class="progress-bar bg-info" role="progressbar" style="width: {{ paper.consensus_percent }}%"></div>
+                </div>
+              </div>
+              {% if paper.rater_count > 0 %}
+              <span class="small text-muted">
+                <i class="bi bi-star-fill text-warning me-1"></i>Weighted: <strong>{{ paper.weighted_rating }}/5</strong>
+              </span>
+              <span class="small text-muted">
+                <i class="bi bi-people me-1"></i>Agreement: <strong>{{ (paper.agreement_ratio * 100) | int }}%</strong>
+              </span>
+              {% endif %}
+            </div>
+
+            <!-- Member Votes Breakdown -->
+            {% if paper.raters %}
+            <div class="d-flex flex-wrap gap-1">
+              {% for r in paper.raters %}
+              <span class="badge bg-dark border border-secondary text-light fw-normal" style="font-size: 0.72rem;" title="{{ r.email }} ({{ r.role }}, {{ r.weight }}×)">
+                {{ r.email.split('@')[0] }}
+                <span class="text-info">({{ r.role }}, {{ r.weight }}×)</span>:
+                {% if r.rating == -1 %}Skip{% elif r.rating == 0 %}Downvote{% else %}★{{ r.rating }}{% endif %}
+              </span>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
         </div>
       </div>
     </div>
     {% endfor %}
     {% else %}
-    <div class="text-muted text-center py-4">
-      <i class="bi bi-star display-5 d-block mb-2"></i>
-      No highly-rated papers yet. Group members should rate papers to populate this feed.
+    <div class="text-muted text-center py-5 card border-secondary">
+      <div class="card-body">
+        <i class="bi bi-star display-5 d-block mb-2"></i>
+        No rated papers in this group yet. Group members should rate papers to populate the weighted consensus feed.
+      </div>
     </div>
     {% endif %}
   </div>
 </div>
+
+<!-- Journal Club Pack Modal -->
+<div class="modal fade" id="journalClubModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content bg-dark border-secondary">
+      <div class="modal-header border-secondary">
+        <h5 class="modal-title"><i class="bi bi-easel2 text-info me-2"></i>Automated Journal Club Pack Generator</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 mb-3">
+          <div class="col-md-8">
+            <label class="form-label small text-muted">Deck Title (optional)</label>
+            <input type="text" class="form-control form-control-sm bg-dark text-light border-secondary" id="jc-title-input" placeholder="{{ group.name }} — Weekly Journal Club">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small text-muted">Max Papers (if none ticked)</label>
+            <input type="number" min="1" max="10" value="5" class="form-control form-control-sm bg-dark text-light border-secondary" id="jc-limit-input">
+          </div>
+        </div>
+        <div id="jc-status-alert" class="alert alert-info d-none small py-2"></div>
+        <div id="jc-preview-container" class="d-none">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong class="small text-info">Generated Slide Deck Preview (Marp Markdown)</strong>
+            <div class="d-flex gap-2">
+              <a id="jc-download-pdf-link" class="btn btn-danger btn-sm" href="#" target="_blank">
+                <i class="bi bi-file-earmark-pdf me-1"></i>Download PDF Slides
+              </a>
+              <a id="jc-download-md-link" class="btn btn-outline-info btn-sm" href="#" target="_blank">
+                <i class="bi bi-markdown me-1"></i>Download Markdown
+              </a>
+            </div>
+          </div>
+          <pre id="jc-markdown-preview" class="bg-black text-light p-3 rounded border border-secondary small" style="max-height: 320px; overflow-y: auto; white-space: pre-wrap;"></pre>
+        </div>
+      </div>
+      <div class="modal-footer border-secondary">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-info btn-sm text-white" id="generate-jc-submit-btn" onclick="generateJournalClubPack({{ group.id }})">
+          <i class="bi bi-magic me-1"></i>Build PDF &amp; Markdown Deck
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
+
 {% block scripts %}
 <script>
 async function joinGroup(id) {
@@ -84,6 +289,145 @@ async function removeMember(groupId, userId) {
   if (!confirm('Remove this member?')) return;
   const r = await fetch('/api/groups/' + groupId + '/members/' + userId, { method: 'DELETE' });
   if ((await r.json()).status === 'ok') location.reload();
+}
+async function updateMemberRole(groupId, userId) {
+  const roleEl = document.getElementById('role-' + userId);
+  const weightEl = document.getElementById('weight-' + userId);
+  const role = roleEl ? roleEl.value : 'member';
+  const weight = weightEl ? parseFloat(weightEl.value) : null;
+  const r = await fetch('/api/groups/' + groupId + '/members/' + userId + '/role', {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ role, weight: Number.isFinite(weight) ? weight : null })
+  });
+  const data = await r.json();
+  if (data.status === 'ok') location.reload();
+  else alert(data.error || 'Failed to update member role');
+}
+async function addMemberByEmail(groupId) {
+  const emailEl = document.getElementById('add-member-email');
+  const roleEl = document.getElementById('add-member-role');
+  const fb = document.getElementById('add-member-feedback');
+  const email = (emailEl?.value || '').trim();
+  const role = roleEl?.value || 'member';
+  if (!email) return;
+  const r = await fetch('/api/groups/' + groupId + '/members', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ email, role })
+  });
+  const data = await r.json();
+  if (r.ok && data.status === 'ok') {
+    location.reload();
+  } else if (fb) {
+    fb.className = 'small mt-1 text-danger';
+    fb.textContent = data.error || 'Could not add member';
+  }
+}
+async function previewSavedPack(packId) {
+  const r = await fetch('/api/journal-club/' + packId);
+  const data = await r.json();
+  if (!r.ok) { alert(data.error || 'Could not load pack'); return; }
+  const alertEl = document.getElementById('jc-status-alert');
+  const previewWrap = document.getElementById('jc-preview-container');
+  alertEl.className = 'alert alert-info small py-2';
+  alertEl.textContent = `Viewing saved pack: "${data.title}" (${data.week_label})`;
+  document.getElementById('jc-markdown-preview').textContent = data.markdown_content || '';
+  document.getElementById('jc-download-pdf-link').href = (window.APP_ROOT || '') + data.pdf_url;
+  document.getElementById('jc-download-md-link').href = (window.APP_ROOT || '') + data.markdown_url;
+  previewWrap.classList.remove('d-none');
+  const modalEl = document.getElementById('journalClubModal');
+  if (window.bootstrap && modalEl) {
+    window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  }
+}
+async function emailJournalClubPack(groupId, packId, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const r = await fetch('/api/groups/' + groupId + '/journal-club/' + packId + '/email', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({})
+    });
+    const data = await r.json();
+    if (r.ok && data.ok) {
+      alert(`Emailed Journal Club pack to ${data.sent_count}/${data.total_recipients} group members.`);
+    } else {
+      alert(data.error || 'Email delivery failed (check email_config.json).');
+    }
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+function getSelectedJcIds() {
+  return Array.from(document.querySelectorAll('.jc-paper-checkbox:checked')).map(el => el.value);
+}
+function updateJcSelectionCount() {
+  const badge = document.getElementById('jc-selected-counter');
+  if (!badge) return;
+  const count = getSelectedJcIds().length;
+  badge.textContent = count + ' selected';
+  badge.className = count > 0 ? 'badge bg-info text-dark' : 'badge bg-secondary';
+}
+async function generateJournalClubPack(groupId) {
+  const btn = document.getElementById('generate-jc-submit-btn');
+  const alertEl = document.getElementById('jc-status-alert');
+  const previewWrap = document.getElementById('jc-preview-container');
+  const titleVal = (document.getElementById('jc-title-input')?.value || '').trim();
+  const limitVal = parseInt(document.getElementById('jc-limit-input')?.value || '5', 10) || 5;
+  const arxivIds = getSelectedJcIds();
+
+  btn.disabled = true;
+  alertEl.className = 'alert alert-info small py-2';
+  alertEl.textContent = 'Synthesising slides and generating PDF & Markdown briefing deck...';
+
+  try {
+    const r = await fetch('/api/groups/' + groupId + '/journal-club', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title: titleVal || undefined,
+        limit: limitVal,
+        arxiv_ids: arxivIds.length > 0 ? arxivIds : undefined
+      })
+    });
+    const data = await r.json();
+    if (!r.ok || !data.ok) {
+      throw new Error(data.error || 'Failed to generate journal club pack');
+    }
+    alertEl.className = 'alert alert-success small py-2';
+    alertEl.textContent = `Built "${data.title}" — ${data.slide_count} slides (${data.papers_count} papers, PDF ${(data.pdf_size_bytes / 1024).toFixed(1)} KB).`;
+    document.getElementById('jc-markdown-preview').textContent = data.markdown_content || '';
+    document.getElementById('jc-download-pdf-link').href = (window.APP_ROOT || '') + data.pdf_url;
+    document.getElementById('jc-download-md-link').href = (window.APP_ROOT || '') + data.markdown_url;
+    previewWrap.classList.remove('d-none');
+
+    // Append to history sidebar dynamically
+    const emptyMsg = document.getElementById('jc-empty-msg');
+    if (emptyMsg) emptyMsg.remove();
+    const list = document.getElementById('jc-packs-list');
+    if (list) {
+      const item = document.createElement('div');
+      item.className = 'list-group-item border-secondary py-2';
+      item.innerHTML = `
+        <div class="fw-semibold small"></div>
+        <div class="text-muted" style="font-size:0.75rem;"></div>
+        <div class="d-flex gap-2 mt-2">
+          <a class="btn btn-outline-danger btn-sm py-0 px-2" href="${(window.APP_ROOT || '') + data.pdf_url}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF Slides</a>
+          <a class="btn btn-outline-info btn-sm py-0 px-2" href="${(window.APP_ROOT || '') + data.markdown_url}"><i class="bi bi-markdown me-1"></i>Markdown Deck</a>
+        </div>`;
+      item.querySelector('.fw-semibold').textContent = data.title;
+      item.querySelector('.text-muted').textContent = `${data.week_label} • ${data.papers_count} paper(s) • just now`;
+      list.prepend(item);
+      const countBadge = document.getElementById('jc-pack-count');
+      if (countBadge) countBadge.textContent = String(parseInt(countBadge.textContent || '0', 10) + 1);
+    }
+  } catch (err) {
+    alertEl.className = 'alert alert-danger small py-2';
+    alertEl.textContent = err.message || 'Error generating pack';
+  } finally {
+    btn.disabled = false;
+  }
 }
 </script>
 {% endblock %}

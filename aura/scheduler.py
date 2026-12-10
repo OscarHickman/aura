@@ -140,6 +140,31 @@ def setup_scheduler(app, config: dict):
             replace_existing=True,
         )
 
+        # Scheduled weekly Journal Club Pack generation for all research groups
+        if sched_config.get("journal_club_enabled", False):
+            jc_dow = str(sched_config.get("journal_club_day_of_week", "mon"))
+            jc_hour = int(sched_config.get("journal_club_hour", 8))
+            jc_minute = int(sched_config.get("journal_club_minute", 0))
+
+            def weekly_journal_club_job():
+                with app.app_context():
+                    try:
+                        from aura.tasks import generate_weekly_journal_club_task
+
+                        generate_weekly_journal_club_task.delay()
+                    except Exception as e:
+                        logger.error(f"Weekly journal club pack job error: {e}")
+
+            scheduler.add_job(
+                weekly_journal_club_job,
+                "cron",
+                day_of_week=jc_dow,
+                hour=jc_hour,
+                minute=jc_minute,
+                id="weekly_journal_club_job",
+                replace_existing=True,
+            )
+
         scheduler.start()
         _scheduler = scheduler
         logger.info(
