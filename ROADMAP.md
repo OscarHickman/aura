@@ -1,6 +1,6 @@
 # AURA Development Roadmap
 
-**Current Release Target:** `v1.8.0` — All strategic horizons from `v1.7.2` (On-Device Edge Embedding Inference, Multimodal Figure & Equation Extraction with 2D Planck/DESI contour comparison, Lab Group Shared Consensus Feed with differential role weightings, Automated Journal Club Pack Generator for PDF & Markdown slide decks, and Native iOS TestFlight CI/CD Packaging) have been implemented and verified locally with unit, integration, mobile, contract, and live Puppeteer MCP testing.
+**Current Release:** `v1.8.1` — All strategic horizons from `v1.7.2` (On-Device Edge Embedding Inference, Multimodal Figure & Equation Extraction with 2D Planck/DESI contour comparison, Lab Group Shared Consensus Feed with differential role weightings, Automated Journal Club Pack Generator for PDF & Markdown slide decks, and Native iOS TestFlight CI/CD Packaging) have been implemented and verified across Python CI, mobile unit/contract tests, native Android and iOS (`macos-26` / Xcode 26) builds, and live Puppeteer MCP testing.
 
 *Historical achievements and release logs are documented in [`ACHIEVEMENTS.md`](ACHIEVEMENTS.md).*
 

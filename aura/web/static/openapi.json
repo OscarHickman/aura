@@ -3,7 +3,7 @@
   "info": {
     "title": "AURA API",
     "description": "REST API for AURA (Automated Understanding of Research Articles), a self-hostable research paper discovery, recommendation, and organization engine.",
-    "version": "1.8.0"
+    "version": "1.8.1"
   },
   "servers": [
     {
