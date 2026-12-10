@@ -26,6 +26,7 @@ import { theme } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import { registerForPushNotificationsAsync } from '../services/notifications';
+import { edgeInference, EdgeInferenceStatus } from '../services/edgeInference';
 
 interface SettingsScreenProps {
   navigation?: any;
@@ -50,6 +51,33 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
   // Push notifications state
   const [isTestingNotification, setIsTestingNotification] = useState<boolean>(false);
   const [isRegisteringPush, setIsRegisteringPush] = useState<boolean>(false);
+
+  // On-device edge inference state
+  const [edgeStatus, setEdgeStatus] = useState<EdgeInferenceStatus>(() => edgeInference.getStatus());
+  const [isSyncingEdge, setIsSyncingEdge] = useState<boolean>(false);
+
+  const handleSyncEdgeProfile = async () => {
+    setIsSyncingEdge(true);
+    try {
+      const profile = await api.getEdgeUserProfile(true);
+      await edgeInference.saveProfile(profile, user ? `${serverUrl}:${user.id}` : 'default');
+      setEdgeStatus(edgeInference.getStatus());
+      Alert.alert(
+        'Edge Profile Synced',
+        `Synced on-device preference profile (${profile.total_trained || 0} trained samples, ${profile.embedding_dim || 384}-d).`
+      );
+    } catch (err: any) {
+      Alert.alert('Sync Failed', err.message || 'Could not download on-device preference profile.');
+    } finally {
+      setIsSyncingEdge(false);
+    }
+  };
+
+  const handleToggleEdgeInference = async () => {
+    const next = !edgeStatus.enabled;
+    await edgeInference.setEnabled(next);
+    setEdgeStatus(edgeInference.getStatus());
+  };
 
   const handleRegisterPush = async () => {
     setIsRegisteringPush(true);
@@ -381,10 +409,46 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) =>
         </View>
       </View>
 
+      {/* On-Device Edge Inference (ONNX) */}
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <RefreshCw size={20} color={theme.colors.primaryLight} />
+          <Text style={styles.cardTitle}>On-Device Edge Inference (ONNX)</Text>
+        </View>
+        <Text style={styles.aboutText}>
+          Score papers and compute similarity locally without network round-trips.
+          Runtime: {edgeStatus.onnxSessionLoaded ? 'ONNX Native' : 'Local Edge Fallback'}
+          {edgeStatus.hasSyncedProfile
+            ? ` • Profile synced (${edgeStatus.totalTrained} ratings, ${edgeStatus.embeddingDim}-d)`
+            : ' • Profile not synced yet'}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: theme.spacing.sm }}>
+          <TouchableOpacity
+            style={[styles.btn, styles.primaryBtn, { flex: 1 }]}
+            onPress={handleSyncEdgeProfile}
+            disabled={isSyncingEdge}
+          >
+            {isSyncingEdge ? (
+              <ActivityIndicator size="small" color={theme.colors.white} />
+            ) : (
+              <Text style={styles.primaryBtnText}>Sync Edge Profile</Text>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.btn, styles.secondaryBtn, { flex: 1 }]}
+            onPress={handleToggleEdgeInference}
+          >
+            <Text style={styles.secondaryBtnText}>
+              {edgeStatus.enabled ? 'Disable Edge' : 'Enable Edge'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       </>}
       {/* About */}
       <View style={styles.aboutCard}>
-        <Text style={styles.aboutTitle}>AURA Mobile for Android</Text>
+        <Text style={styles.aboutTitle}>AURA Mobile (Android &amp; iOS)</Text>
         <Text style={styles.aboutText}>
           Discover research, save papers for later, and keep your notes with your own AURA server.
         </Text>

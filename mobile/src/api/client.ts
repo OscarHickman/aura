@@ -633,6 +633,52 @@ class AuraApiClient {
     });
   }
 
+  // Multimodal Figures, Equations & Planck/DESI Constraints
+  async getPaperMultimodal(arxivId: string, refresh: boolean = false): Promise<any> {
+    const suffix = refresh ? '?refresh=true' : '';
+    return await this.request<any>(`/api/papers/${encodeURIComponent(arxivId)}/multimodal${suffix}`);
+  }
+
+  async extractPaperMultimodal(arxivId: string, allowNetwork: boolean = true): Promise<any> {
+    return await this.request<any>(`/api/papers/${encodeURIComponent(arxivId)}/multimodal`, {
+      method: 'POST',
+      body: JSON.stringify({ allow_network: allowNetwork }),
+    });
+  }
+
+  // On-Device Edge Inference Manifest & Profile
+  async getEdgeModelManifest(): Promise<any> {
+    return await this.request<any>('/api/edge/model-manifest');
+  }
+
+  async getEdgeUserProfile(includeMlp: boolean = true): Promise<any> {
+    const suffix = includeMlp ? '' : '?include_mlp=false';
+    return await this.request<any>(`/api/edge/profile${suffix}`);
+  }
+
+  // Lab Group Shared Consensus Feed & Automated Journal Club Packs
+  async getGroups(): Promise<{ my_groups: any[]; all_groups: any[]; role_weights: Record<string, number> }> {
+    return await this.request<{ my_groups: any[]; all_groups: any[]; role_weights: Record<string, number> }>(
+      '/api/groups'
+    );
+  }
+
+  async getGroupConsensus(groupId: number, sort: string = 'consensus', limit: number = 50): Promise<any> {
+    return await this.request<any>(
+      `/api/groups/${groupId}/consensus?sort=${encodeURIComponent(sort)}&limit=${limit}`
+    );
+  }
+
+  async generateJournalClubPack(
+    groupId: number,
+    options?: { arxiv_ids?: string[]; title?: string; week_label?: string; limit?: number }
+  ): Promise<any> {
+    return await this.request<any>(`/api/groups/${groupId}/journal-club`, {
+      method: 'POST',
+      body: JSON.stringify(options || {}),
+    });
+  }
+
   // Offline queue utilities
   async flushOfflineMutations(): Promise<FlushResult> {
     const scope = this.getScope();

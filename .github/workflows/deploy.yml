@@ -16,6 +16,11 @@ on:
         required: false
         default: false
         type: boolean
+      build_ios:
+        description: 'Build iOS archive / TestFlight IPA (dry-run without release tag)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -301,3 +306,171 @@ jobs:
         with:
           name: aura-mobile-artifacts
           path: release-assets/*
+
+  build-ios:
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.build_ios == true)
+    runs-on: macos-15
+    env:
+      IOS_DIST_CERT_BASE64: ${{ secrets.IOS_DIST_CERT_BASE64 }}
+      IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+      IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+      APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check mobile
+        working-directory: mobile
+        run: pnpm tsc --noEmit
+
+      - name: Set iOS app version and build number
+        working-directory: mobile
+        run: |
+          if [[ "${GITHUB_REF_NAME}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            BUILD_NUMBER=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          else
+            VERSION="1.0.0"
+            BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
+          fi
+          VERSION="$VERSION" BUILD_NUMBER="$BUILD_NUMBER" node -e '
+            const fs = require("fs");
+            const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            app.expo.version = process.env.VERSION;
+            app.expo.ios = { ...app.expo.ios, buildNumber: String(process.env.BUILD_NUMBER) };
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2));
+            console.log(`iOS version ${app.expo.version} (buildNumber ${app.expo.ios.buildNumber})`);
+          '
+
+      - name: Prebuild iOS project
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        run: pod install --repo-update
+
+      - name: Configure Apple signing keychain and provisioning profile
+        id: ios-signing
+        if: ${{ env.IOS_DIST_CERT_BASE64 != '' && env.IOS_PROVISIONING_PROFILE_BASE64 != '' && env.IOS_TEAM_ID != '' }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/aura-ios-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          CERT_PATH="$RUNNER_TEMP/dist-cert.p12"
+          PROFILE_PATH="$RUNNER_TEMP/aura.mobileprovision"
+
+          echo "$IOS_DIST_CERT_BASE64" | base64 --decode > "$CERT_PATH"
+          echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$PROFILE_PATH" ~/Library/MobileDevice/Provisioning\ Profiles/"${PROFILE_UUID}.mobileprovision"
+
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "profile_uuid=${PROFILE_UUID}" >> "$GITHUB_OUTPUT"
+          echo "profile_name=${PROFILE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Archive and export signed TestFlight IPA
+        if: ${{ steps.ios-signing.outputs.signed == 'true' }}
+        working-directory: mobile
+        env:
+          IOS_PROVISIONING_PROFILE_NAME: ${{ steps.ios-signing.outputs.profile_name }}
+        run: |
+          set -euo pipefail
+          node scripts/generate-ios-export-options.js "$RUNNER_TEMP/ExportOptions.plist"
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/AURA.xcarchive" \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="$IOS_PROVISIONING_PROFILE_NAME" \
+            archive
+          xcodebuild \
+            -exportArchive \
+            -archivePath "$RUNNER_TEMP/AURA.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ipa-export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+          REF_NAME="${GITHUB_REF_NAME:-run-${GITHUB_RUN_NUMBER}}"
+          mkdir -p ../release-assets-ios
+          IPA_FILE=$(find "$RUNNER_TEMP/ipa-export" -name "*.ipa" | head -n 1)
+          cp "$IPA_FILE" "../release-assets-ios/aura-${REF_NAME}.ipa"
+          ls -l ../release-assets-ios
+
+      - name: Verify unsigned iOS Simulator build (no Apple signing secrets configured)
+        if: ${{ steps.ios-signing.outputs.signed != 'true' }}
+        working-directory: mobile
+        run: |
+          echo "::warning::Apple signing secrets not configured; running unsigned iOS Simulator verification build and skipping TestFlight upload."
+          WORKSPACE=$(find ios -maxdepth 1 -name "*.xcworkspace" | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload IPA to TestFlight
+        if: ${{ github.ref_type == 'tag' && steps.ios-signing.outputs.signed == 'true' && env.APP_STORE_CONNECT_API_KEY_ID != '' && env.APP_STORE_CONNECT_API_ISSUER_ID != '' && env.APP_STORE_CONNECT_API_KEY_BASE64 != '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 --decode > ~/.appstoreconnect/private_keys/"AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          chmod 600 ~/.appstoreconnect/private_keys/"AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          xcrun altool --upload-app \
+            --type ios \
+            --file "release-assets-ios/aura-${GITHUB_REF_NAME}.ipa" \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_API_ISSUER_ID"
+
+      - name: Attach iOS IPA to GitHub release
+        if: ${{ github.ref_type == 'tag' && steps.ios-signing.outputs.signed == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets-ios/*
+
+      - name: Upload iOS IPA artifact for dry run
+        if: ${{ github.ref_type != 'tag' && steps.ios-signing.outputs.signed == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-mobile-ios-artifacts
+          path: release-assets-ios/*
+
+      - name: Clean up ephemeral Apple signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/aura-ios-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/dist-cert.p12" "$RUNNER_TEMP/aura.mobileprovision" "$RUNNER_TEMP/ExportOptions.plist"
+          rm -rf ~/.appstoreconnect/private_keys

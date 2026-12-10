@@ -174,3 +174,25 @@ This document records the major architectural, algorithmic, infrastructure, and 
 - Align CI's Gunicorn smoke command with production's single process and eight threads, and give development workers the same fallback-provider environment variables as the web service.
 - Correct Python package metadata to match the application and mobile release versions.
 - Release and live verification results must be checked in GitHub Actions and on the server; these implementation notes alone are not deployment evidence.
+
+---
+
+## 11. Strategic Horizons Implementation — Edge Inference, Multimodal Contours, Group Consensus, Journal Club Packs & iOS TestFlight CI (2026-12-10)
+
+- **On-Device Edge Embedding Inference (`aura/edge_inference.py`, `mobile/src/services/edgeInference.ts`)**:
+  - Distilled user preference MLP weights, prototype centroids, and domain term profiles served via `/api/edge/model-manifest`, `/api/edge/profile`, and `/api/edge/export-onnx` (plus CLI `python run.py export-edge`), verified for numerical parity against PyTorch `PaperPreferenceNet`.
+  - Mobile ONNX Runtime engine with pure-TypeScript WordPiece tokenizer, attention-masked mean pooling, on-device MLP forward pass, and deterministic zero-network local fallback integrated into `SettingsScreen` and `PaperDetailScreen`.
+- **Multimodal Figure & Equation Extraction (`aura/multimodal.py`)**:
+  - Parses arXiv source tarballs (with path-traversal guards) and PDFs to extract LaTeX equation blocks, contour figures, and cosmological parameter constraints ($\sigma_8, S_8, \Omega_m, H_0, w_0, w_a, n_s, f\sigma_8, \sum m_\nu$) with automated tension scoring against Planck 2018 and DESI DR1 benchmarks.
+  - Added inline SVG Planck/DESI comparison bars, KaTeX-rendered equation blocks (including `align` wrapping), and contour figure gallery in `paper_detail.html`, backed by SQLite `paper_extractions` persistence and `/api/papers/<id>/multimodal` + `/api/papers/<id>/figures/<filename>`.
+- **Lab Group Shared Consensus Feed (`aura/groups.py`)**:
+  - Upgraded `group_members` with additive `weight` migration and role-based differential weighting (`supervisor: 2.0×`, `collaborator: 1.5×`, `postdoc: 1.4×`, `phd_student: 1.2×`, `member: 1.0×`, plus custom per-member weights).
+  - Added `GroupConsensusEngine`, `/api/groups`, `/api/groups/<id>/consensus`, `/api/groups/<id>/members/<uid>/role`, and upgraded `group_detail.html` with sort modes (`Consensus`, `Supervisor Picks`, `Contested`, `Recent`), agreement metrics, and member vote chips.
+- **Automated Journal Club Pack Generator (`aura/journal_club.py`)**:
+  - Built Marp/Reveal.js Markdown slide deck and pure-Python 16:9 widescreen PDF 1.4 slide deck exporter (`SimpleSlidePDFWriter`, verified parseable by `pypdf.PdfReader`) with `journal_club_packs` DB history, `/api/groups/<id>/journal-club`, `/api/journal-club/<pack_id>/download`, CLI `python run.py journal-club`, and interactive preview/download modal in `group_detail.html`.
+- **Native iOS TestFlight Packaging**:
+  - Configured `build-ios` on `macos-15` in `.github/workflows/deploy.yml` with ephemeral keychain signing, `mobile/scripts/generate-ios-export-options.js`, `xcrun altool` TestFlight upload, and unsigned `iphonesimulator` verification fallback; added iOS ATS home-server support in `mobile/plugins/withHomeServer.js`, background modes & encryption compliance in `mobile/app.json`, and iOS bundle export gating in `.github/workflows/ci.yml`.
+- **Verification**:
+  - Python: `ruff check .` clean, `mypy .` 0 issues across 79 files, 281/281 tests passing (`pytest --cov=aura`: 69.31% coverage).
+  - Mobile: `tsc --noEmit` clean, 80/80 Jest tests passing, Flask/SQLite contract test passing, and both Android & iOS Expo Hermes bundles exported cleanly.
+  - Live Puppeteer MCP browser verification confirmed multimodal SVG Planck/DESI charts, KaTeX equations (0 errors), contour image serving, group consensus feed, interactive Journal Club PDF/Markdown pack generation and download, and authenticated Edge API responses.

@@ -86,6 +86,32 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 59
+        },
+        "github_refresh_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "github_refresh_minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
+        },
+        "journal_club_enabled": {
+          "type": "boolean"
+        },
+        "journal_club_day_of_week": {
+          "type": "string"
+        },
+        "journal_club_hour": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "journal_club_minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 59
         }
       },
       "additionalProperties": false

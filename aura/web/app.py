@@ -937,6 +937,17 @@ def _register_routes(app: Flask) -> None:
         if not arxiv_id.startswith("s2:") and not arxiv_id.startswith("biorxiv-"):
             ar5iv_url = f"https://ar5iv.labs.arxiv.org/html/{arxiv_id}"
 
+        from aura.multimodal import PLANCK_DESI_BENCHMARKS, build_contour_comparisons
+        multimodal_data = engine.db.get_paper_extraction(arxiv_id) if engine else None
+        if multimodal_data is not None and not isinstance(multimodal_data, Mock):
+            multimodal_data = {
+                **multimodal_data,
+                "contour_planes": build_contour_comparisons(multimodal_data.get("constraints", [])),
+                "benchmarks": PLANCK_DESI_BENCHMARKS,
+            }
+        else:
+            multimodal_data = None
+
         from flask import make_response
         response = make_response(
             render_template(
@@ -950,6 +961,7 @@ def _register_routes(app: Flask) -> None:
                 ads_url=ads_url,
                 citing_papers=citing_papers,
                 cited_papers=cited_papers,
+                multimodal=multimodal_data,
             )
         )
         bibtex_url = url_for("export_paper_bibtex", arxiv_id=arxiv_id)
@@ -1231,6 +1243,142 @@ def _register_routes(app: Flask) -> None:
             "mode": mode,
             "summary": summary
         })
+
+    @app.route("/api/papers/<path:arxiv_id>/multimodal", methods=["GET", "POST"])
+    @login_required
+    def api_paper_multimodal(arxiv_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        paper = engine.db.get_paper(arxiv_id)
+        if not paper:
+            return jsonify({"error": "Paper not found"}), 404
+
+        from aura.multimodal import MultimodalExtractor, PLANCK_DESI_BENCHMARKS, build_contour_comparisons
+
+        refresh = request.method == "POST" or request.args.get("refresh", "").lower() in ("1", "true")
+        allow_network = request.args.get("allow_network", "true").lower() not in ("0", "false")
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            if "allow_network" in body:
+                allow_network = bool(body["allow_network"])
+
+        cached = None if refresh else engine.db.get_paper_extraction(arxiv_id)
+        if cached:
+            return jsonify({
+                **cached,
+                "contour_planes": build_contour_comparisons(cached.get("constraints", [])),
+                "benchmarks": PLANCK_DESI_BENCHMARKS,
+                "cached": True,
+            })
+
+        extractor = MultimodalExtractor(data_dir=Path(getattr(engine, "data_dir", "data")))
+        extracted = extractor.extract_paper(paper, allow_network=allow_network)
+        engine.db.save_paper_extraction(
+            arxiv_id=arxiv_id,
+            source_type=extracted["source_type"],
+            equations=extracted["equations"],
+            figures=extracted["figures"],
+            constraints=extracted["constraints"],
+        )
+        return jsonify({**extracted, "cached": False})
+
+    @app.route("/api/papers/<path:arxiv_id>/figures/<path:filename>", methods=["GET"])
+    @login_required
+    def api_paper_figure_asset(arxiv_id, filename):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from flask import send_file
+        from aura.multimodal import MultimodalExtractor
+
+        extractor = MultimodalExtractor(data_dir=Path(getattr(engine, "data_dir", "data")))
+        asset_path = extractor.get_figure_asset_path(arxiv_id, filename)
+        if not asset_path:
+            return jsonify({"error": "Figure asset not found"}), 404
+        return send_file(asset_path)
+
+    # ------------------------------------------------------------------
+    # On-Device Edge Embedding Inference API
+    # ------------------------------------------------------------------
+
+    @app.route("/api/edge/model-manifest", methods=["GET"])
+    @login_required
+    def api_edge_model_manifest():
+        from aura.edge_inference import build_edge_model_manifest
+
+        emb_model = getattr(engine, "embedding_model", "all-MiniLM-L6-v2") if engine else "all-MiniLM-L6-v2"
+        emb_dim = 384
+        onnx_available = False
+        if engine:
+            uid = _get_current_user_id()
+            user_model = engine.get_user_preference_model(uid)
+            emb_dim = int(getattr(user_model, "embedding_dim", 384))
+            onnx_path = Path(getattr(engine, "data_dir", "data")) / "edge" / f"preference_user_{uid}.onnx"
+            onnx_available = onnx_path.is_file()
+        return jsonify(
+            build_edge_model_manifest(
+                embedding_model=emb_model,
+                embedding_dim=emb_dim,
+                onnx_head_available=onnx_available,
+            )
+        )
+
+    @app.route("/api/edge/profile", methods=["GET"])
+    @login_required
+    def api_edge_profile():
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from aura.edge_inference import build_user_edge_profile
+
+        uid = _get_current_user_id()
+        include_mlp = request.args.get("include_mlp", "true").lower() not in ("0", "false")
+        profile = build_user_edge_profile(engine, user_id=uid, include_mlp_weights=include_mlp)
+        return jsonify(profile)
+
+    @app.route("/api/edge/export-onnx", methods=["POST"])
+    @login_required
+    def api_edge_export_onnx():
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from aura.edge_inference import export_preference_head_onnx
+
+        uid = _get_current_user_id()
+        user_model = engine.get_user_preference_model(uid)
+        out_path = Path(getattr(engine, "data_dir", "data")) / "edge" / f"preference_user_{uid}.onnx"
+        result = export_preference_head_onnx(user_model, out_path)
+        return jsonify(result), (200 if result.get("ok") else 202)
+
+    @app.route("/api/edge/preference.onnx", methods=["GET"])
+    @login_required
+    def api_edge_download_onnx():
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from flask import send_file
+
+        uid = _get_current_user_id()
+        onnx_path = (Path(getattr(engine, "data_dir", "data")) / "edge" / f"preference_user_{uid}.onnx").resolve()
+        edge_root = (Path(getattr(engine, "data_dir", "data")) / "edge").resolve()
+        try:
+            onnx_path.relative_to(edge_root)
+        except ValueError:
+            return jsonify({"error": "Invalid path"}), 400
+        if not onnx_path.is_file():
+            return jsonify({"error": "ONNX preference head not exported yet. POST /api/edge/export-onnx first."}), 404
+        return send_file(onnx_path, mimetype="application/octet-stream", as_attachment=True, download_name=onnx_path.name)
+
+    @app.route("/api/tasks/extract-multimodal", methods=["POST"])
+    @login_required
+    def api_enqueue_multimodal_task():
+        data = request.get_json(silent=True) or {}
+        arxiv_id = str(data.get("arxiv_id", "")).strip()
+        if not arxiv_id:
+            return jsonify({"error": "arxiv_id is required"}), 400
+        try:
+            from aura.tasks import extract_paper_multimodal_task
+
+            task = extract_paper_multimodal_task.delay(arxiv_id, allow_network=bool(data.get("allow_network", True)))
+            return jsonify({"status": "queued", "task_id": task.id, "arxiv_id": arxiv_id}), 202
+        except Exception as exc:
+            return jsonify({"error": str(exc)}), 500
 
     @app.route("/api/papers/<path:arxiv_id>/ask", methods=["GET", "POST"])
     @login_required
@@ -2172,7 +2320,7 @@ def _register_routes(app: Flask) -> None:
         return jsonify({"status": "ok", "id": new_id})
 
     # ------------------------------------------------------------------
-    # Groups (Phase 6.3)
+    # Groups, Shared Consensus Feed & Journal Club Packs
     # ------------------------------------------------------------------
 
     @app.route("/groups")
@@ -2186,20 +2334,52 @@ def _register_routes(app: Flask) -> None:
     @app.route("/groups/<int:group_id>")
     @login_required
     def group_detail(group_id):
+        from aura.groups import GroupConsensusEngine, ROLE_WEIGHTS, SUPERVISOR_ROLES
+
         group = engine.db.get_group(group_id) if engine else None
         if not group:
             return render_template("404.html"), 404
+        sort_by = request.args.get("sort", "consensus")
         members = engine.db.get_group_members(group_id) if engine else []
-        group_papers = engine.db.get_group_paper_feed(group_id, limit=50) if engine else []
+        consensus = (
+            GroupConsensusEngine(engine.db).get_consensus_feed(group_id, limit=50, sort_by=sort_by)
+            if engine
+            else {"papers": [], "total_group_weight": 0.0}
+        )
+        group_papers = consensus.get("papers", [])
         uid = _get_current_user_id()
         is_member = any(m["id"] == uid for m in members)
+        can_manage_roles = bool(
+            current_user.is_admin
+            or any(m["id"] == uid and (m.get("role") or "").lower() in SUPERVISOR_ROLES for m in members)
+        )
+        jc_packs = engine.db.get_journal_club_packs(group_id=group_id, limit=15) if engine else []
         return render_template(
             "group_detail.html",
             group=group,
             members=members,
             papers=group_papers,
             is_member=is_member,
+            can_manage_roles=can_manage_roles,
+            role_weights=ROLE_WEIGHTS,
+            total_group_weight=consensus.get("total_group_weight", 0.0),
+            sort_by=sort_by,
+            journal_club_packs=jc_packs,
         )
+
+    @app.route("/api/groups", methods=["GET"])
+    @login_required
+    def api_list_groups():
+        from aura.groups import ROLE_WEIGHTS
+
+        uid = _get_current_user_id()
+        my_groups = engine.db.get_user_groups(uid) if engine else []
+        all_groups = engine.db.get_all_groups() if engine else []
+        return jsonify({
+            "my_groups": my_groups,
+            "all_groups": all_groups,
+            "role_weights": ROLE_WEIGHTS,
+        })
 
     @app.route("/api/groups", methods=["POST"])
     @login_required
@@ -2221,7 +2401,9 @@ def _register_routes(app: Flask) -> None:
     @login_required
     def join_group(group_id):
         uid = _get_current_user_id()
-        success = engine.db.add_group_member(group_id, uid) if engine else False
+        data = request.get_json(silent=True) or {}
+        role = data.get("role", "member")
+        success = engine.db.add_group_member(group_id, uid, role=role) if engine else False
         return jsonify({"status": "ok" if success else "error"})
 
     @app.route("/api/groups/<int:group_id>/leave", methods=["POST"])
@@ -2234,15 +2416,58 @@ def _register_routes(app: Flask) -> None:
     @app.route("/api/groups/<int:group_id>/members", methods=["POST"])
     @login_required
     def add_group_member(group_id):
-        if not current_user.is_admin:
+        from aura.groups import SUPERVISOR_ROLES
+
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        uid = _get_current_user_id()
+        members = engine.db.get_group_members(group_id)
+        is_group_supervisor = any(
+            m["id"] == uid and (m.get("role") or "").lower() in SUPERVISOR_ROLES
+            for m in members
+        )
+        if not current_user.is_admin and not is_group_supervisor:
             return jsonify({"error": "Forbidden"}), 403
         data = request.get_json() or {}
         user_id = data.get("user_id")
+        email = (data.get("email") or "").strip().lower()
         role = data.get("role", "member")
+        weight = data.get("weight")
+        if not user_id and email:
+            target_user = engine.db.get_user_by_email(email)
+            if not target_user:
+                return jsonify({"error": f"No registered user found with email '{email}'"}), 404
+            user_id = target_user["id"]
         if not user_id:
-            return jsonify({"error": "user_id is required"}), 400
-        success = engine.db.add_group_member(group_id, int(user_id), role=role) if engine else False
-        return jsonify({"status": "ok" if success else "error"})
+            return jsonify({"error": "user_id or email is required"}), 400
+        success = engine.db.add_group_member(group_id, int(user_id), role=role, weight=weight)
+        return jsonify({"status": "ok" if success else "error", "user_id": int(user_id)})
+
+    @app.route("/api/groups/<int:group_id>/members/<int:user_id>/role", methods=["PUT"])
+    @login_required
+    def update_group_member_role(group_id, user_id):
+        from aura.groups import SUPERVISOR_ROLES
+
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        uid = _get_current_user_id()
+        members = engine.db.get_group_members(group_id)
+        is_group_supervisor = any(
+            m["id"] == uid and (m.get("role") or "").lower() in SUPERVISOR_ROLES
+            for m in members
+        )
+        if not current_user.is_admin and not is_group_supervisor:
+            return jsonify({"error": "Only admins or group supervisors can update member roles"}), 403
+
+        data = request.get_json() or {}
+        role = data.get("role")
+        weight = data.get("weight")
+        if role is None and weight is None:
+            return jsonify({"error": "role or weight is required"}), 400
+        success = engine.db.update_group_member_role(group_id, user_id, role=role, weight=weight)
+        if not success:
+            return jsonify({"error": "Member not found"}), 404
+        return jsonify({"status": "ok"})
 
     @app.route("/api/groups/<int:group_id>/members/<int:user_id>", methods=["DELETE"])
     @login_required
@@ -2251,6 +2476,183 @@ def _register_routes(app: Flask) -> None:
             return jsonify({"error": "Forbidden"}), 403
         success = engine.db.remove_group_member(group_id, user_id) if engine else False
         return jsonify({"status": "ok" if success else "error"})
+
+    @app.route("/api/groups/<int:group_id>/consensus", methods=["GET"])
+    @login_required
+    def api_group_consensus(group_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from aura.groups import GroupConsensusEngine
+
+        sort_by = request.args.get("sort", "consensus")
+        try:
+            limit = min(100, max(1, int(request.args.get("limit", 50))))
+        except ValueError:
+            limit = 50
+        include_unrated = request.args.get("include_unrated", "true").lower() not in ("0", "false")
+        res = GroupConsensusEngine(engine.db).get_consensus_feed(
+            group_id=group_id,
+            limit=limit,
+            sort_by=sort_by,
+            include_unrated_discovery=include_unrated,
+        )
+        if not res.get("ok"):
+            return jsonify(res), 404
+        return jsonify(res)
+
+    @app.route("/api/groups/<int:group_id>/journal-club", methods=["GET", "POST"])
+    @login_required
+    def api_group_journal_club(group_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        group = engine.db.get_group(group_id)
+        if not group:
+            return jsonify({"error": "Group not found"}), 404
+
+        if request.method == "GET":
+            packs = engine.db.get_journal_club_packs(group_id=group_id, limit=20)
+            return jsonify({"group": group, "packs": packs, "total": len(packs)})
+
+        from aura.groups import GroupConsensusEngine
+        from aura.journal_club import JournalClubPackGenerator
+
+        uid = _get_current_user_id()
+        data = request.get_json(silent=True) or {}
+        selected_ids = data.get("arxiv_ids") or []
+        title = sanitise_input(data.get("title", "")) or None
+        week_label = sanitise_input(data.get("week_label", "")) or None
+        try:
+            limit = min(10, max(1, int(data.get("limit", 5))))
+        except (TypeError, ValueError):
+            limit = 5
+
+        consensus = GroupConsensusEngine(engine.db).get_consensus_feed(group_id, limit=50)
+        consensus_by_id = {p["arxiv_id"]: p for p in consensus.get("papers", [])}
+        members = consensus.get("members", [])
+
+        papers: list[dict] = []
+        if selected_ids:
+            for aid in selected_ids[:10]:
+                if aid in consensus_by_id:
+                    papers.append(consensus_by_id[aid])
+                else:
+                    p = engine.db.get_paper(str(aid))
+                    if p:
+                        papers.append(p)
+        else:
+            papers = consensus.get("papers", [])[:limit]
+            if not papers:
+                papers = engine.get_recommendations(limit=limit, unrated_only=False, user_id=uid)
+
+        generator = JournalClubPackGenerator(data_dir=Path(getattr(engine, "data_dir", "data")))
+        pack = generator.generate_pack(
+            papers=papers,
+            group_name=group["name"],
+            title=title,
+            week_label=week_label,
+            members_count=len(members),
+            slug_prefix=f"group_{group_id}",
+        )
+        if not pack.get("ok"):
+            return jsonify(pack), 400
+
+        pack_id = engine.db.save_journal_club_pack(
+            title=pack["title"],
+            week_label=pack["week_label"],
+            paper_ids=pack["paper_ids"],
+            markdown_content=pack["markdown_content"],
+            group_id=group_id,
+            created_by=uid,
+            markdown_filename=pack["markdown_filename"],
+            pdf_filename=pack["pdf_filename"],
+        )
+        return jsonify({
+            **pack,
+            "id": pack_id,
+            "pdf_url": f"/api/journal-club/{pack_id}/download?format=pdf",
+            "markdown_url": f"/api/journal-club/{pack_id}/download?format=md",
+        })
+
+    @app.route("/api/journal-club/<int:pack_id>", methods=["GET", "DELETE"])
+    @login_required
+    def api_journal_club_pack_detail(pack_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        pack = engine.db.get_journal_club_pack(pack_id)
+        if not pack:
+            return jsonify({"error": "Journal club pack not found"}), 404
+        if request.method == "DELETE":
+            uid = _get_current_user_id()
+            if not current_user.is_admin and pack.get("created_by") != uid:
+                return jsonify({"error": "Forbidden"}), 403
+            ok = engine.db.delete_journal_club_pack(pack_id)
+            return jsonify({"status": "ok" if ok else "error"})
+        return jsonify({
+            **pack,
+            "pdf_url": f"/api/journal-club/{pack_id}/download?format=pdf",
+            "markdown_url": f"/api/journal-club/{pack_id}/download?format=md",
+        })
+
+    @app.route("/api/groups/<int:group_id>/journal-club/<int:pack_id>/email", methods=["POST"])
+    @login_required
+    def api_email_journal_club_pack(group_id, pack_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        group = engine.db.get_group(group_id)
+        if not group:
+            return jsonify({"error": "Group not found"}), 404
+        pack = engine.db.get_journal_club_pack(pack_id)
+        if not pack or pack.get("group_id") != group_id:
+            return jsonify({"error": "Journal club pack not found for this group"}), 404
+
+        from aura.email_digest import send_journal_club_pack_email
+        from aura.journal_club import JournalClubPackGenerator
+
+        data = request.get_json(silent=True) or {}
+        members = engine.db.get_group_members(group_id)
+        recipients = data.get("recipients") or [m["email"] for m in members if m.get("email")]
+        generator = JournalClubPackGenerator(data_dir=Path(getattr(engine, "data_dir", "data")))
+        pdf_path = generator.get_pack_file_path(pack["pdf_filename"]) if pack.get("pdf_filename") else None
+
+        res = send_journal_club_pack_email(
+            pack=pack,
+            group_name=group["name"],
+            recipient_emails=recipients,
+            pdf_path=pdf_path,
+        )
+        return jsonify(res), (200 if res.get("ok") else 400)
+
+    @app.route("/api/journal-club/<int:pack_id>/download", methods=["GET"])
+    @login_required
+    def api_download_journal_club_pack(pack_id):
+        if not engine:
+            return jsonify({"error": "Engine not initialized"}), 500
+        from flask import Response, send_file
+        from aura.journal_club import JournalClubPackGenerator
+
+        pack = engine.db.get_journal_club_pack(pack_id)
+        if not pack:
+            return jsonify({"error": "Journal club pack not found"}), 404
+
+        fmt = request.args.get("format", "pdf").lower()
+        generator = JournalClubPackGenerator(data_dir=Path(getattr(engine, "data_dir", "data")))
+
+        if fmt in ("md", "markdown"):
+            fname = pack.get("markdown_filename") or f"journal_club_{pack_id}.md"
+            path = generator.get_pack_file_path(fname) if pack.get("markdown_filename") else None
+            if path:
+                return send_file(path, mimetype="text/markdown", as_attachment=True, download_name=fname)
+            return Response(
+                pack["markdown_content"],
+                mimetype="text/markdown",
+                headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+            )
+
+        pdf_fname = pack.get("pdf_filename")
+        pdf_path = generator.get_pack_file_path(pdf_fname) if pdf_fname else None
+        if not pdf_path:
+            return jsonify({"error": "PDF export file not found"}), 404
+        return send_file(pdf_path, mimetype="application/pdf", as_attachment=True, download_name=pdf_fname)
 
     # ------------------------------------------------------------------
     # Utility routes

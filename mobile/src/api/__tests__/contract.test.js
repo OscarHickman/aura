@@ -88,6 +88,16 @@ contract('Mobile client against Flask and SQLite', () => {
     expect(devicesList.devices.length).toBeGreaterThanOrEqual(1);
     const unreg = await api.unregisterDeviceToken('ExponentPushToken[contract-test-token-12345]');
     expect(unreg.unregistered).toBe(true);
+    // Verify new roadmap endpoints against live Flask + SQLite
+    const mm = await api.extractPaperMultimodal(id, false);
+    expect(mm.arxiv_id).toBe(id);
+    expect(Array.isArray(mm.constraints)).toBe(true);
+    const manifest = await api.getEdgeModelManifest();
+    expect(manifest.runtime).toBe('onnxruntime-react-native');
+    const edgeProfile = await api.getEdgeUserProfile(true);
+    expect(edgeProfile.embedding_dim).toBeGreaterThan(0);
+    const groupsRes = await api.getGroups();
+    expect(Array.isArray(groupsRes.all_groups)).toBe(true);
     await api.logout();
     expect(api.getToken()).toBeNull();
     await expect(api.getMe()).rejects.toMatchObject({ status: 401 });

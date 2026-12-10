@@ -126,3 +126,112 @@ export interface DevicePushToken {
   last_used_at: string;
 }
 
+export interface CosmologicalConstraint {
+  parameter: string;
+  label: string;
+  symbol: string;
+  unit: string;
+  value: number;
+  error_plus: number;
+  error_minus: number;
+  upper_limit: boolean;
+  latex: string;
+  context?: string;
+  planck_tension_sigma: number | null;
+  desi_tension_sigma: number | null;
+  planck_status: string;
+  desi_status: string;
+  plot_range: [number, number];
+}
+
+export interface ExtractedEquation {
+  environment: string;
+  label?: string | null;
+  latex: string;
+  is_cosmological: boolean;
+  relevance_score: number;
+}
+
+export interface ExtractedFigure {
+  index: number;
+  label: string;
+  source_path: string;
+  caption: string;
+  is_contour: boolean;
+  asset_filename?: string | null;
+  format?: string;
+}
+
+export interface ContourEllipseSpec {
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  sx: number;
+  sy: number;
+  rho: number;
+}
+
+export interface ContourPlane2D {
+  id: string;
+  title: string;
+  x_param: string;
+  y_param: string;
+  x_label: string;
+  y_label: string;
+  x_range: [number, number];
+  y_range: [number, number];
+  paper: ContourEllipseSpec;
+  references: ContourEllipseSpec[];
+}
+
+export interface PaperMultimodalData {
+  arxiv_id: string;
+  source_type: string;
+  equations: ExtractedEquation[];
+  figures: ExtractedFigure[];
+  constraints: CosmologicalConstraint[];
+  contour_planes?: ContourPlane2D[];
+  cached?: boolean;
+}
+
+export interface ResearchGroup {
+  id: number;
+  name: string;
+  description?: string | null;
+  role?: string;
+  weight?: number;
+  created_at?: string;
+}
+
+export interface GroupConsensusPaper extends Paper {
+  consensus_score: number;
+  consensus_percent: number;
+  weighted_rating: number;
+  rater_count: number;
+  agreement_ratio: number;
+  supervisor_endorsed: boolean;
+  consensus_badge: string;
+  raters: Array<{
+    user_id: number;
+    email: string;
+    role: string;
+    weight: number;
+    rating: number;
+  }>;
+}
+
+export interface JournalClubPack {
+  id: number;
+  group_id?: number | null;
+  title: string;
+  week_label: string;
+  paper_ids: string[];
+  papers_count?: number;
+  slide_count?: number;
+  markdown_content?: string;
+  pdf_url?: string;
+  markdown_url?: string;
+  created_at?: string;
+}
+

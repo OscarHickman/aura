@@ -409,3 +409,113 @@ def refresh_github_metadata_task(self, force=False):
         raise
     finally:
         engine.close()
+
+
+@celery_app.task(bind=True)
+def extract_paper_multimodal_task(self, arxiv_id: str, allow_network: bool = True):
+    """Background task to extract figures, LaTeX equations, and cosmological constraints."""
+    from pathlib import Path
+    from aura.multimodal import MultimodalExtractor
+
+    engine = RecommendationEngine(
+        data_dir=config.get("data_dir", "data"),
+        categories=config.get("categories", ["astro-ph.CO", "astro-ph.GA"]),
+        embedding_model=config.get("embedding_model", "all-MiniLM-L6-v2"),
+        sources_config=config.get("sources", {}),
+    )
+    task_id = self.request.id
+    engine.db.create_task_entry(task_id, "extract_multimodal", status="RUNNING")
+    try:
+        paper = engine.db.get_paper(arxiv_id)
+        if not paper:
+            engine.db.complete_task(task_id, status="FAILURE", error="Paper not found")
+            return {"ok": False, "error": "Paper not found"}
+        extractor = MultimodalExtractor(data_dir=Path(engine.data_dir))
+        res = extractor.extract_paper(paper, allow_network=allow_network)
+        engine.db.save_paper_extraction(
+            arxiv_id=arxiv_id,
+            source_type=res["source_type"],
+            equations=res["equations"],
+            figures=res["figures"],
+            constraints=res["constraints"],
+        )
+        summary = {
+            "ok": True,
+            "arxiv_id": arxiv_id,
+            "source_type": res["source_type"],
+            "constraints_count": len(res["constraints"]),
+            "equations_count": len(res["equations"]),
+            "figures_count": len(res["figures"]),
+        }
+        engine.db.complete_task(task_id, status="SUCCESS", result=summary)
+        return summary
+    except Exception as e:
+        logger.exception(f"Error in extract_paper_multimodal_task for {arxiv_id}: {e}")
+        engine.db.complete_task(task_id, status="FAILURE", error=str(e))
+        raise
+    finally:
+        engine.close()
+
+
+@celery_app.task(bind=True)
+def generate_weekly_journal_club_task(self, group_id: int | None = None, limit: int = 5, send_email: bool = False):
+    """Generate weekly Journal Club PDF/Markdown packs for one or all research groups."""
+    from pathlib import Path
+    from aura.email_digest import send_journal_club_pack_email
+    from aura.groups import GroupConsensusEngine
+    from aura.journal_club import JournalClubPackGenerator
+
+    engine = RecommendationEngine(
+        data_dir=config.get("data_dir", "data"),
+        categories=config.get("categories", ["astro-ph.CO", "astro-ph.GA"]),
+        embedding_model=config.get("embedding_model", "all-MiniLM-L6-v2"),
+        sources_config=config.get("sources", {}),
+    )
+    task_id = self.request.id
+    engine.db.create_task_entry(task_id, "weekly_journal_club", status="RUNNING")
+    try:
+        groups = [engine.db.get_group(group_id)] if group_id is not None else engine.db.get_all_groups()
+        groups = [g for g in groups if g]
+        generator = JournalClubPackGenerator(data_dir=Path(engine.data_dir))
+        consensus_engine = GroupConsensusEngine(engine.db)
+        created_packs = []
+
+        for g in groups:
+            gid = g["id"]
+            feed = consensus_engine.get_consensus_feed(gid, limit=limit)
+            papers = feed.get("papers", [])
+            if not papers:
+                continue
+            pack = generator.generate_pack(
+                papers=papers,
+                group_name=g["name"],
+                members_count=len(feed.get("members", [])),
+                slug_prefix=f"group_{gid}",
+            )
+            if not pack.get("ok"):
+                continue
+            pack_id = engine.db.save_journal_club_pack(
+                title=pack["title"],
+                week_label=pack["week_label"],
+                paper_ids=pack["paper_ids"],
+                markdown_content=pack["markdown_content"],
+                group_id=gid,
+                markdown_filename=pack["markdown_filename"],
+                pdf_filename=pack["pdf_filename"],
+            )
+            email_res = None
+            if send_email:
+                emails = [m["email"] for m in feed.get("members", []) if m.get("email")]
+                pdf_path = generator.get_pack_file_path(pack["pdf_filename"])
+                email_res = send_journal_club_pack_email(pack, g["name"], emails, pdf_path=pdf_path)
+            created_packs.append({"group_id": gid, "pack_id": pack_id, "email": email_res})
+
+        result = {"ok": True, "packs_created": len(created_packs), "packs": created_packs}
+        engine.db.complete_task(task_id, status="SUCCESS", result=result)
+        return result
+    except Exception as e:
+        logger.exception(f"Error in generate_weekly_journal_club_task: {e}")
+        engine.db.complete_task(task_id, status="FAILURE", error=str(e))
+        raise
+    finally:
+        engine.close()

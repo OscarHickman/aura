@@ -75,3 +75,23 @@ The standalone app sends credentials and authenticated API requests to the serve
 The app stores a bearer token, server address, cached user/paper/note data, and pending changes in app-private AsyncStorage. This is not an encrypted credential vault. Cached data and queues are scoped by server and user ID. Signing out removes active credentials; scoped caches and unsent changes remain available for that same account's next login. Uninstalling/clearing app data removes them. Android backup is disabled. HTTP is enabled for LAN/Tailscale servers; use HTTPS for connections that need transport encryption outside a trusted network or VPN.
 
 Old unscoped queues are not automatically replayed because their owner/server cannot be established safely. Their storage is left untouched. Note replay deduplication requires the updated backend; deploy it before the updated app.
+
+## iOS TestFlight packaging & Apple signing custody
+
+The `build-ios` job in `.github/workflows/deploy.yml` runs on `macos-15` for every `v*` release tag or when triggered manually via `workflow_dispatch` with `build_ios=true`.
+
+- **Bundle identifier:** `com.oscarhickman.aura`
+- **Build number:** Derived identically to Android `versionCode` (`major * 10000 + minor * 100 + patch`), stored in `expo.ios.buildNumber`.
+- **Transport & background capabilities:** `mobile/plugins/withHomeServer.js` injects `NSAppTransportSecurity` (`NSAllowsLocalNetworking: true`, `NSAllowsArbitraryLoads: true`) into `Info.plist` for LAN/Tailscale home servers, and `app.json` configures `ITSAppUsesNonExemptEncryption: false` and background modes (`audio`, `remote-notification`).
+
+### Required GitHub Actions secrets for signed TestFlight distribution
+
+- `IOS_DIST_CERT_BASE64`: Base64-encoded Apple Distribution `.p12` certificate.
+- `IOS_DIST_CERT_PASSWORD`: Export password for the `.p12` certificate.
+- `IOS_PROVISIONING_PROFILE_BASE64`: Base64-encoded App Store distribution `.mobileprovision` profile matching `com.oscarhickman.aura`.
+- `IOS_TEAM_ID`: 10-character Apple Developer Team ID.
+- `APP_STORE_CONNECT_API_KEY_ID`: App Store Connect API Key ID (with App Manager or Developer upload scope).
+- `APP_STORE_CONNECT_API_ISSUER_ID`: App Store Connect API Issuer UUID.
+- `APP_STORE_CONNECT_API_KEY_BASE64`: Base64-encoded `.p8` private key file.
+
+When the Apple signing secrets are absent, `build-ios` automatically falls back to an unsigned `iphonesimulator` release compilation check (`CODE_SIGNING_ALLOWED=NO`) so native iOS regressions are caught without blocking tags or Android releases. When configured, the workflow imports credentials into an ephemeral keychain deleted in an `if: always()` cleanup step, exports a signed `.ipa` using `mobile/scripts/generate-ios-export-options.js`, attaches it to the GitHub Release, and uploads it directly to TestFlight via `xcrun altool`.

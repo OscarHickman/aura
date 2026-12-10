@@ -905,3 +905,97 @@ def send_daily_digest(engine, config: dict) -> dict:
     )
 
 
+def send_journal_club_pack_email(
+    pack: dict,
+    group_name: str,
+    recipient_emails: list[str],
+    pdf_path: Optional[Path] = None,
+    email_config_path: Optional[str] = None,
+) -> dict:
+    """Email a generated Journal Club Pack (HTML briefing + optional PDF attachment) to group members."""
+    recipients = [e.strip() for e in recipient_emails if e and "@" in e]
+    if not recipients:
+        return {"ok": False, "error": "No valid recipient email addresses found.", "sent_count": 0}
+
+    try:
+        email_config = load_email_config(email_config_path)
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "sent_count": 0}
+
+    title = pack.get("title") or f"{group_name} — Journal Club Pack"
+    week_label = pack.get("week_label") or ""
+    md_content = pack.get("markdown_content") or ""
+    subject_prefix = email_config.get("subject_prefix", "AURA")
+    subject = f"{subject_prefix}: {title}"
+
+    text_body = (
+        f"{title} ({week_label})\n"
+        f"Group: {group_name}\n\n"
+        f"{md_content}\n"
+    )
+    html_body = (
+        "<html><body style='font-family: -apple-system, BlinkMacSystemFont, sans-serif; color: #1e293b;'>"
+        f"<h2 style='color:#0f172a;'>{_esc(title)}</h2>"
+        f"<p style='color:#475569;'>Research Group: <strong>{_esc(group_name)}</strong>"
+        + (f" &bull; {_esc(week_label)}" if week_label else "")
+        + "</p>"
+        "<p>Your weekly AURA Journal Club briefing deck is ready"
+        + (" and attached as a widescreen PDF." if pdf_path and pdf_path.is_file() else ".")
+        + "</p>"
+        f"<pre style='background:#f8fafc;border:1px solid #cbd5e1;padding:12px;border-radius:6px;white-space:pre-wrap;font-size:12px;'>{_esc(md_content[:6000])}</pre>"
+        "</body></html>"
+    )
+
+    pdf_bytes = pdf_path.read_bytes() if (pdf_path and pdf_path.is_file()) else None
+    pdf_name = pdf_path.name if pdf_path else "journal_club_pack.pdf"
+
+    sent_count = 0
+    errors: list[str] = []
+    for recipient in recipients:
+        try:
+            per_cfg = {**email_config, "to_email": recipient}
+            if email_config.get("use_graph_api"):
+                _send_graph_email(per_cfg, subject, text_body, html_body)
+            else:
+                msg = EmailMessage()
+                msg["Subject"] = subject
+                msg["From"] = per_cfg["from_email"]
+                msg["To"] = recipient
+                msg.set_content(text_body)
+                msg.add_alternative(html_body, subtype="html")
+                if pdf_bytes:
+                    msg.add_attachment(
+                        pdf_bytes,
+                        maintype="application",
+                        subtype="pdf",
+                        filename=pdf_name,
+                    )
+                host = per_cfg["smtp_host"]
+                port = int(per_cfg["smtp_port"])
+                username = per_cfg["smtp_username"]
+                password = per_cfg["smtp_password"]
+                if bool(per_cfg.get("use_ssl", False)):
+                    with smtplib.SMTP_SSL(host, port, timeout=30) as smtp:
+                        smtp.login(username, password)
+                        smtp.send_message(msg)
+                else:
+                    with smtplib.SMTP(host, port, timeout=30) as smtp:
+                        smtp.ehlo()
+                        if bool(per_cfg.get("use_tls", True)):
+                            smtp.starttls(context=ssl.create_default_context())
+                            smtp.ehlo()
+                        smtp.login(username, password)
+                        smtp.send_message(msg)
+            sent_count += 1
+        except Exception as exc:
+            logger.error(f"Failed to email journal club pack to {recipient}: {exc}")
+            errors.append(f"{recipient}: {exc}")
+
+    return {
+        "ok": sent_count > 0,
+        "sent_count": sent_count,
+        "total_recipients": len(recipients),
+        "errors": errors,
+    }
+
+

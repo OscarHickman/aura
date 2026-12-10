@@ -17,6 +17,7 @@ import { api } from '../api/client';
 import { useFocusEffect } from '@react-navigation/native';
 import { RecoveryView } from '../components/RecoveryView';
 import { AudioPlayer } from '../components/AudioPlayer';
+import { edgeInference } from '../services/edgeInference';
 import { Paper } from '../types';
 
 interface FeedScreenProps {
@@ -41,6 +42,23 @@ export const FeedScreen: React.FC<FeedScreenProps> = ({ navigation }) => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedQuery, setSubmittedQuery] = useState('');
+  const [edgeScores, setEdgeScores] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!papers.length || !edgeInference.isEnabled() || !edgeInference.getProfile()) return;
+    let cancelled = false;
+    void (async () => {
+      const next: Record<string, number> = {};
+      for (const p of papers.slice(0, 25)) {
+        const res = await edgeInference.scorePaperLocally(p);
+        next[p.arxiv_id] = Math.round(res.score * 100);
+      }
+      if (!cancelled) setEdgeScores(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [papers]);
 
   const fetchPapers = useCallback(async (reset = false) => {
     if (!reset && (loading.current || !hasMore)) return;
@@ -171,6 +189,13 @@ export const FeedScreen: React.FC<FeedScreenProps> = ({ navigation }) => {
                 <Text style={styles.catText}>{cat}</Text>
               </View>
             ))}
+            {edgeScores[item.arxiv_id] !== undefined && (
+              <View style={[styles.catBadge, { borderColor: theme.colors.primaryLight, borderWidth: 1 }]}>
+                <Text style={[styles.catText, { color: theme.colors.primaryLight }]}>
+                  Edge {edgeScores[item.arxiv_id]}%
+                </Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.actions}>

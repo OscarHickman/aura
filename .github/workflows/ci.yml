@@ -138,3 +138,7 @@ jobs:
         working-directory: mobile
         run: pnpm exec expo export --platform android --output-dir /tmp/aura-android-export
 
+      - name: Compile iOS JavaScript bundle
+        working-directory: mobile
+        run: pnpm exec expo export --platform ios --output-dir /tmp/aura-ios-export
+

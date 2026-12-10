@@ -19,12 +19,20 @@ import {
   Flame,
   Clock,
   BookOpen,
+  Users,
 } from 'lucide-react-native';
 import { theme } from '../constants/theme';
 import { api } from '../api/client';
 import { useFocusEffect } from '@react-navigation/native';
 import { RecoveryView } from '../components/RecoveryView';
-import { ResearchBrief, VelocityAlert, TrendsData } from '../types';
+import {
+  ResearchBrief,
+  VelocityAlert,
+  TrendsData,
+  ResearchGroup,
+  GroupConsensusPaper,
+  JournalClubPack,
+} from '../types';
 
 interface IntelScreenProps {
   navigation: any;
@@ -32,7 +40,7 @@ interface IntelScreenProps {
 
 export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
   const requestId = useRef(0);
-  const [activeTab, setActiveTab] = useState<'briefs' | 'trends'>('briefs');
+  const [activeTab, setActiveTab] = useState<'briefs' | 'trends' | 'groups'>('briefs');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<boolean>(false);
@@ -45,6 +53,21 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
   // Trends data
   const [trendsData, setTrendsData] = useState<TrendsData | null>(null);
 
+  // Lab Groups consensus & Journal Club state
+  const [groups, setGroups] = useState<ResearchGroup[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [consensusSort, setConsensusSort] = useState<'consensus' | 'supervisor_picks' | 'contested'>('consensus');
+  const [consensusPapers, setConsensusPapers] = useState<GroupConsensusPaper[]>([]);
+  const [totalGroupWeight, setTotalGroupWeight] = useState<number>(0);
+  const [isGeneratingPack, setIsGeneratingPack] = useState<boolean>(false);
+  const [previewPack, setPreviewPack] = useState<JournalClubPack | null>(null);
+
+  const loadGroupConsensus = useCallback(async (groupId: number, sortMode: string) => {
+    const res = await api.getGroupConsensus(groupId, sortMode, 25);
+    setConsensusPapers(res.papers || []);
+    setTotalGroupWeight(res.total_group_weight || 0);
+  }, []);
+
   const loadData = useCallback(async () => {
     const id = ++requestId.current;
     setIsLoading(true);
@@ -54,10 +77,24 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
         const res = await api.getBriefs();
         if (id !== requestId.current) return;
         setBriefs(res.briefs || []);
-      } else {
+      } else if (activeTab === 'trends') {
         const res = await api.getTrends();
         if (id !== requestId.current) return;
         setTrendsData(res);
+      } else {
+        const res = await api.getGroups();
+        if (id !== requestId.current) return;
+        const list: ResearchGroup[] = res.my_groups?.length ? res.my_groups : res.all_groups || [];
+        setGroups(list);
+        const targetId = selectedGroupId && list.some((g) => g.id === selectedGroupId)
+          ? selectedGroupId
+          : list[0]?.id ?? null;
+        setSelectedGroupId(targetId);
+        if (targetId !== null) {
+          await loadGroupConsensus(targetId, consensusSort);
+        } else {
+          setConsensusPapers([]);
+        }
       }
     } catch (e) {
       if (id === requestId.current) setError(true);
@@ -67,7 +104,20 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
         setIsRefreshing(false);
       }
     }
-  }, [activeTab]);
+  }, [activeTab, selectedGroupId, consensusSort, loadGroupConsensus]);
+
+  const handleGenerateJournalClub = async () => {
+    if (selectedGroupId === null || isGeneratingPack) return;
+    setIsGeneratingPack(true);
+    try {
+      const pack = await api.generateJournalClubPack(selectedGroupId, { limit: 5 });
+      setPreviewPack(pack);
+    } catch {
+      setError(true);
+    } finally {
+      setIsGeneratingPack(false);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -126,6 +176,20 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
           />
           <Text style={[styles.segmentText, activeTab === 'trends' && styles.segmentTextActive]}>
             Trend Radar
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.segmentBtn, activeTab === 'groups' && styles.segmentBtnActive]}
+          onPress={() => setActiveTab('groups')}
+          activeOpacity={0.7}
+        >
+          <Users
+            size={16}
+            color={activeTab === 'groups' ? theme.colors.primaryLight : theme.colors.textDim}
+          />
+          <Text style={[styles.segmentText, activeTab === 'groups' && styles.segmentTextActive]}>
+            Lab Groups
           </Text>
         </TouchableOpacity>
       </View>
@@ -187,7 +251,7 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
                 ))}
               </View>
             )
-          ) : (
+          ) : activeTab === 'trends' ? (
             <View style={styles.trendsSection}>
               {/* Velocity Spike Alerts */}
               {trendsData?.alerts && trendsData.alerts.length > 0 && (
@@ -267,9 +331,134 @@ export const IntelScreen: React.FC<IntelScreenProps> = ({ navigation }) => {
                 </View>
               )}
             </View>
+          ) : (
+            <View style={styles.trendsSection}>
+              {groups.length === 0 ? (
+                <View style={styles.emptyContainer}>
+                  <Users size={36} color={theme.colors.textDim} />
+                  <Text style={styles.emptyTitle}>No Lab Groups Found</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Create or join a research group on the web dashboard to see shared consensus rankings.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      {groups.map((g) => (
+                        <TouchableOpacity
+                          key={g.id}
+                          style={[
+                            styles.segmentBtn,
+                            { flex: 0, paddingHorizontal: 12 },
+                            selectedGroupId === g.id && styles.segmentBtnActive,
+                          ]}
+                          onPress={() => setSelectedGroupId(g.id)}
+                        >
+                          <Text
+                            style={[
+                              styles.segmentText,
+                              selectedGroupId === g.id && styles.segmentTextActive,
+                            ]}
+                          >
+                            {g.name}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </ScrollView>
+
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                    <Text style={styles.sectionTitle}>Consensus Feed (Σw = {totalGroupWeight})</Text>
+                    <TouchableOpacity
+                      style={[styles.segmentBtn, styles.segmentBtnActive, { flex: 0, paddingHorizontal: 10, paddingVertical: 6 }]}
+                      onPress={handleGenerateJournalClub}
+                      disabled={isGeneratingPack}
+                    >
+                      {isGeneratingPack ? (
+                        <ActivityIndicator size="small" color={theme.colors.primaryLight} />
+                      ) : (
+                        <Text style={[styles.segmentTextActive, { fontSize: 12 }]}>Journal Club Deck</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+
+                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                    {(['consensus', 'supervisor_picks', 'contested'] as const).map((mode) => (
+                      <TouchableOpacity
+                        key={mode}
+                        style={[
+                          styles.segmentBtn,
+                          { paddingVertical: 6 },
+                          consensusSort === mode && styles.segmentBtnActive,
+                        ]}
+                        onPress={() => setConsensusSort(mode)}
+                      >
+                        <Text style={[styles.segmentText, { fontSize: 12 }, consensusSort === mode && styles.segmentTextActive]}>
+                          {mode === 'consensus' ? 'Consensus' : mode === 'supervisor_picks' ? 'Supervisors' : 'Contested'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  {consensusPapers.length === 0 ? (
+                    <Text style={styles.topicEmpty}>
+                      No rated papers in this group yet. Rate papers to build group consensus.
+                    </Text>
+                  ) : (
+                    consensusPapers.map((p) => (
+                      <TouchableOpacity
+                        key={p.arxiv_id}
+                        style={styles.topicCard}
+                        onPress={() => navigation?.navigate('PaperDetail', { arxivId: p.arxiv_id })}
+                      >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <Text style={[styles.topicName, { flex: 1, marginBottom: 0 }]} numberOfLines={2}>
+                            {p.title}
+                          </Text>
+                          <Text style={[styles.segmentTextActive, { marginLeft: 8 }]}>{p.consensus_percent}%</Text>
+                        </View>
+                        <Text style={styles.topicSummary}>
+                          {p.consensus_badge} • Weighted {p.weighted_rating}/5 • {p.rater_count} vote(s)
+                        </Text>
+                      </TouchableOpacity>
+                    ))
+                  )}
+                </>
+              )}
+            </View>
           )}
         </ScrollView>
       )}
+
+      {/* Journal Club Pack Preview Modal */}
+      <Modal
+        visible={!!previewPack}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setPreviewPack(null)}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleBlock}>
+              <Text style={styles.modalHeading}>{previewPack?.title || 'Journal Club Pack'}</Text>
+              <Text style={styles.modalSubheading}>
+                {previewPack?.week_label} • {previewPack?.slide_count || 0} slides
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setPreviewPack(null)}
+              style={styles.closeBtn}
+              activeOpacity={0.7}
+            >
+              <X size={20} color={theme.colors.text} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent}>
+            <Text style={styles.briefFullContent}>{previewPack?.markdown_content}</Text>
+          </ScrollView>
+        </View>
+      </Modal>
 
       {/* Full Brief Reader Modal */}
       <Modal

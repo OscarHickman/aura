@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { AppState } from 'react-native';
 import { api, ApiError, DEFAULT_SERVER_URL } from '../api/client';
+import { edgeInference } from '../services/edgeInference';
 import { User } from '../types';
 
 interface AuthContextType {
@@ -60,6 +61,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     if (!token || !user) return;
+    const scope = `${serverUrl}:${user.id}`;
+    void edgeInference.initialise(scope).catch(() => undefined);
     const sync = () => {
       if (AppState.currentState === 'active') void api.flushOfflineMutations().catch(() => undefined);
     };
@@ -67,7 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const timer = setInterval(sync, 30000);
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') sync(); });
     return () => { clearInterval(timer); subscription.remove(); };
-  }, [token, user?.id]);
+  }, [token, user?.id, serverUrl]);
 
   const login = async (email: string, pass: string) => {
     setIsLoading(true);

@@ -222,6 +222,34 @@
                     </div>
                 </div>
 
+                <!-- Multimodal Figures, Equations & Planck/DESI Contour Comparison -->
+                <div class="card mb-4 border-secondary" id="multimodal-card">
+                    <div class="card-header bg-dark border-secondary d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <h5 class="mb-0 text-light">
+                            <i class="bi bi-graph-up-arrow text-warning me-1"></i>Cosmological Contours, Equations &amp; Figures
+                        </h5>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="badge bg-secondary" id="multimodal-source-badge">
+                                {% if multimodal %}{{ multimodal.source_type }}{% else %}Not extracted{% endif %}
+                            </span>
+                            <button class="btn btn-sm btn-outline-warning" id="extract-multimodal-btn" onclick="extractMultimodal('{{ paper.arxiv_id }}', true)">
+                                <i class="bi bi-cpu me-1"></i>Extract Source &amp; Contours
+                            </button>
+                        </div>
+                    </div>
+                    <div class="card-body bg-dark-subtle" id="multimodal-body">
+                        <div id="multimodal-spinner" class="d-none text-center py-3">
+                            <div class="spinner-border spinner-border-sm text-warning me-2" role="status"></div>
+                            <span class="text-muted small">Extracting LaTeX source tarball, parameter equations, and constraint figures...</span>
+                        </div>
+                        <div id="multimodal-content">
+                            <p class="text-muted small text-center mb-0 py-2" id="multimodal-placeholder">
+                                Click <strong>Extract Source &amp; Contours</strong> to parse arXiv LaTeX equations, contour figures, and inline Planck 2018 / DESI DR1 parameter comparisons.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Research Q&A Section -->
                 <div class="card mb-4 border-secondary" id="qa-card">
                     <div class="card-header bg-dark border-secondary">
@@ -923,6 +951,415 @@ async function deleteNote(id) {
         console.error('Failed to delete note:', e);
     }
 }
+
+function buildConstraintSvg(c) {
+    const [minV, maxV] = c.plot_range || [0, 1];
+    const span = Math.max(1e-6, maxV - minV);
+    const toX = v => Math.max(8, Math.min(292, 8 + ((v - minV) / span) * 284));
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 300 54');
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', '54');
+    svg.style.display = 'block';
+
+    const addEl = (tag, attrs) => {
+        const el = document.createElementNS(svgNS, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+        svg.appendChild(el);
+        return el;
+    };
+
+    // Axis line
+    addEl('line', { x1: 8, y1: 42, x2: 292, y2: 42, stroke: '#495057', 'stroke-width': 1 });
+
+    // Planck 2018 1-sigma band (indigo)
+    if (c.planck_reference && !c.planck_reference.upper_limit) {
+        const pLo = toX(c.planck_reference.value - c.planck_reference.error);
+        const pHi = toX(c.planck_reference.value + c.planck_reference.error);
+        addEl('rect', { x: pLo, y: 6, width: Math.max(3, pHi - pLo), height: 34, fill: 'rgba(99, 102, 241, 0.30)' });
+        addEl('line', { x1: toX(c.planck_reference.value), y1: 6, x2: toX(c.planck_reference.value), y2: 40, stroke: '#818cf8', 'stroke-width': 1.5, 'stroke-dasharray': '3,2' });
+    }
+
+    // DESI DR1 1-sigma band (teal)
+    if (c.desi_reference && !c.desi_reference.upper_limit) {
+        const dLo = toX(c.desi_reference.value - c.desi_reference.error);
+        const dHi = toX(c.desi_reference.value + c.desi_reference.error);
+        addEl('rect', { x: dLo, y: 12, width: Math.max(3, dHi - dLo), height: 24, fill: 'rgba(45, 212, 191, 0.25)' });
+        addEl('line', { x1: toX(c.desi_reference.value), y1: 12, x2: toX(c.desi_reference.value), y2: 36, stroke: '#2dd4bf', 'stroke-width': 1.5 });
+    }
+
+    // Paper value +/- 1-sigma bar (amber)
+    const cx = toX(c.value);
+    if (c.upper_limit) {
+        addEl('line', { x1: 8, y1: 24, x2: cx, y2: 24, stroke: '#fbbf24', 'stroke-width': 3 });
+        addEl('line', { x1: cx, y1: 16, x2: cx, y2: 32, stroke: '#fbbf24', 'stroke-width': 2.5 });
+    } else {
+        const xLo = toX(c.value - c.error_minus);
+        const xHi = toX(c.value + c.error_plus);
+        addEl('line', { x1: xLo, y1: 24, x2: xHi, y2: 24, stroke: '#fbbf24', 'stroke-width': 2.5 });
+        addEl('line', { x1: xLo, y1: 19, x2: xLo, y2: 29, stroke: '#fbbf24', 'stroke-width': 2 });
+        addEl('line', { x1: xHi, y1: 19, x2: xHi, y2: 29, stroke: '#fbbf24', 'stroke-width': 2 });
+        addEl('circle', { cx: cx, cy: 24, r: 4.5, fill: '#fbbf24', stroke: '#0f172a', 'stroke-width': 1.5 });
+    }
+
+    const minLabel = addEl('text', { x: 8, y: 52, fill: '#94a3b8', 'font-size': '9' });
+    minLabel.textContent = String(minV);
+    const maxLabel = addEl('text', { x: 266, y: 52, fill: '#94a3b8', 'font-size': '9' });
+    maxLabel.textContent = String(maxV);
+    return svg;
+}
+
+function buildContour2dSvg(plane) {
+    const W = 320, H = 195, padL = 42, padR = 14, padT = 14, padB = 28;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const [xMin, xMax] = plane.x_range;
+    const [yMin, yMax] = plane.y_range;
+    const xSpan = Math.max(1e-6, xMax - xMin);
+    const ySpan = Math.max(1e-6, yMax - yMin);
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', String(H));
+    svg.classList.add('contour-2d-svg');
+    svg.style.display = 'block';
+
+    const addEl = (tag, attrs) => {
+        const el = document.createElementNS(svgNS, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+        svg.appendChild(el);
+        return el;
+    };
+
+    addEl('rect', { x: padL, y: padT, width: plotW, height: plotH, fill: '#0b1120', stroke: '#334155', 'stroke-width': 1 });
+    addEl('line', { x1: padL + plotW / 2, y1: padT, x2: padL + plotW / 2, y2: padT + plotH, stroke: '#1e293b', 'stroke-dasharray': '3,3' });
+    addEl('line', { x1: padL, y1: padT + plotH / 2, x2: padL + plotW, y2: padT + plotH / 2, stroke: '#1e293b', 'stroke-dasharray': '3,3' });
+
+    const drawSpec = (spec) => {
+        const cx = padL + ((spec.x - xMin) / xSpan) * plotW;
+        const cy = padT + plotH - ((spec.y - yMin) / ySpan) * plotH;
+        const px = (spec.sx / xSpan) * plotW;
+        const py = (spec.sy / ySpan) * plotH;
+        const cov = -(spec.rho || 0) * px * py;
+        const a = px * px, b = py * py;
+        const tr = a + b, diff = a - b;
+        const disc = Math.sqrt(Math.max(0, diff * diff + 4 * cov * cov));
+        const r1 = Math.sqrt(Math.max(1, (tr + disc) / 2));
+        const r2 = Math.sqrt(Math.max(1, (tr - disc) / 2));
+        const deg = (0.5 * Math.atan2(2 * cov, diff) * 180) / Math.PI;
+        const rot = `rotate(${deg.toFixed(2)}, ${cx.toFixed(2)}, ${cy.toFixed(2)})`;
+
+        // 95% (2.448) and 68% (1.515) contours
+        addEl('ellipse', {
+            cx, cy, rx: r1 * 2.448, ry: r2 * 2.448, transform: rot,
+            fill: spec.color, 'fill-opacity': 0.14, stroke: spec.color, 'stroke-opacity': 0.55,
+            'stroke-width': 1, 'stroke-dasharray': '3,2'
+        });
+        addEl('ellipse', {
+            cx, cy, rx: r1 * 1.515, ry: r2 * 1.515, transform: rot,
+            fill: spec.color, 'fill-opacity': 0.28, stroke: spec.color, 'stroke-width': 1.6
+        });
+        addEl('circle', { cx, cy, r: 3, fill: spec.color });
+    };
+
+    (plane.references || []).forEach(drawSpec);
+    if (plane.paper) drawSpec(plane.paper);
+
+    const lbl = (x, y, text, anchor = 'start', fill = '#94a3b8', size = '9') => {
+        const t = addEl('text', { x, y, fill, 'font-size': size, 'text-anchor': anchor });
+        t.textContent = text;
+    };
+    lbl(padL, H - 8, String(xMin));
+    lbl(padL + plotW / 2, H - 6, plane.x_label, 'middle', '#e2e8f0', '10');
+    lbl(padL + plotW, H - 8, String(xMax), 'end');
+    lbl(padL - 5, padT + 8, String(yMax), 'end');
+    lbl(padL - 5, padT + plotH / 2 + 3, plane.y_label, 'end', '#e2e8f0', '10');
+    lbl(padL - 5, padT + plotH, String(yMin), 'end');
+    return svg;
+}
+
+function renderCaptionWithMath(targetEl, captionText) {
+    const parts = String(captionText || '').split(/(\$[^$]+\$)/g);
+    parts.forEach(part => {
+        if (part.startsWith('$') && part.endsWith('$') && part.length > 2 && window.katex) {
+            const span = document.createElement('span');
+            try {
+                window.katex.render(part.slice(1, -1), span, { displayMode: false, throwOnError: false });
+            } catch {
+                span.textContent = part;
+            }
+            targetEl.appendChild(span);
+        } else if (part) {
+            targetEl.appendChild(document.createTextNode(part));
+        }
+    });
+}
+
+function renderMultimodalData(data, arxivId) {
+    const container = document.getElementById('multimodal-content');
+    const badge = document.getElementById('multimodal-source-badge');
+    if (!container) return;
+    if (badge && data.source_type) badge.textContent = data.source_type;
+    container.innerHTML = '';
+
+    const constraints = data.constraints || [];
+    const equations = data.equations || [];
+    const figures = data.figures || [];
+
+    if (!constraints.length && !equations.length && !figures.length) {
+        const empty = document.createElement('p');
+        empty.className = 'text-muted small text-center mb-0 py-2';
+        empty.textContent = 'No explicit cosmological parameter constraints, equations, or figures were found in this paper.';
+        container.appendChild(empty);
+        return;
+    }
+
+    // 1. Cosmological Parameter Constraints vs Planck 2018 & DESI DR1
+    if (constraints.length) {
+        const sec = document.createElement('div');
+        sec.className = 'mb-4';
+        const header = document.createElement('div');
+        header.className = 'd-flex flex-wrap justify-content-between align-items-center mb-2';
+        const h6 = document.createElement('h6');
+        h6.className = 'text-warning mb-0';
+        h6.textContent = `Cosmological Constraints vs Planck 2018 & DESI DR1 (${constraints.length})`;
+        const legend = document.createElement('div');
+        legend.className = 'small text-muted d-flex gap-2';
+        legend.innerHTML = '<span><span style="color:#fbbf24">●</span> Paper</span><span><span style="color:#818cf8">■</span> Planck 2018</span><span><span style="color:#2dd4bf">■</span> DESI DR1</span>';
+        header.appendChild(h6);
+        header.appendChild(legend);
+        sec.appendChild(header);
+
+        const row = document.createElement('div');
+        row.className = 'row g-2';
+        constraints.forEach(c => {
+            const col = document.createElement('div');
+            col.className = 'col-md-6';
+            const card = document.createElement('div');
+            card.className = 'p-2 rounded bg-dark border border-secondary h-100';
+
+            const top = document.createElement('div');
+            top.className = 'd-flex justify-content-between align-items-center mb-1';
+            const valEl = document.createElement('strong');
+            valEl.className = 'small text-light';
+            valEl.textContent = c.upper_limit
+                ? `${c.label} < ${c.value} ${c.unit || ''}`.trim()
+                : `${c.label} = ${c.value} +${c.error_plus}/-${c.error_minus} ${c.unit || ''}`.trim();
+            top.appendChild(valEl);
+
+            if (c.planck_tension_sigma !== null && c.planck_tension_sigma !== undefined) {
+                const tBadge = document.createElement('span');
+                const cls = c.planck_status === 'significant_tension' ? 'bg-danger' : (c.planck_status === 'mild_tension' ? 'bg-warning text-dark' : 'bg-success');
+                tBadge.className = `badge ${cls}`;
+                tBadge.style.fontSize = '0.68rem';
+                tBadge.textContent = `${c.planck_tension_sigma}σ vs Planck`;
+                top.appendChild(tBadge);
+            }
+            card.appendChild(top);
+            card.appendChild(buildConstraintSvg(c));
+
+            const meta = document.createElement('div');
+            meta.className = 'd-flex justify-content-between text-muted mt-1';
+            meta.style.fontSize = '0.72rem';
+            const pText = c.planck_reference ? `Planck: ${c.planck_reference.upper_limit ? '<' : ''}${c.planck_reference.value}${c.planck_reference.error ? '±' + c.planck_reference.error : ''}` : '';
+            const dText = c.desi_reference ? `DESI: ${c.desi_reference.upper_limit ? '<' : ''}${c.desi_reference.value}${c.desi_reference.error ? '±' + c.desi_reference.error : ''}` : '';
+            meta.textContent = [pText, dText].filter(Boolean).join(' • ');
+            card.appendChild(meta);
+
+            col.appendChild(card);
+            row.appendChild(col);
+        });
+        sec.appendChild(row);
+        container.appendChild(sec);
+    }
+
+    // 1b. 2D Posterior Contour Overlay Planes (Planck 2018 vs DESI DR1 vs Paper)
+    const contourPlanes = data.contour_planes || [];
+    if (contourPlanes.length) {
+        const sec2d = document.createElement('div');
+        sec2d.className = 'mb-4';
+        const h6 = document.createElement('h6');
+        h6.className = 'text-warning mb-2';
+        h6.textContent = `2D Posterior Contour Comparison (68% & 95% CL)`;
+        sec2d.appendChild(h6);
+
+        const row2d = document.createElement('div');
+        row2d.className = 'row g-2';
+        contourPlanes.forEach(plane => {
+            const col = document.createElement('div');
+            col.className = 'col-md-6';
+            const card = document.createElement('div');
+            card.className = 'p-2 rounded bg-dark border border-secondary h-100';
+
+            const title = document.createElement('div');
+            title.className = 'small fw-semibold text-light mb-1';
+            title.textContent = plane.title;
+            card.appendChild(title);
+            card.appendChild(buildContour2dSvg(plane));
+
+            const leg = document.createElement('div');
+            leg.className = 'd-flex flex-wrap gap-2 mt-1';
+            leg.style.fontSize = '0.72rem';
+            [...(plane.references || []), plane.paper].filter(Boolean).forEach(spec => {
+                const item = document.createElement('span');
+                item.className = 'text-muted';
+                const dot = document.createElement('span');
+                dot.style.color = spec.color;
+                dot.textContent = '● ';
+                item.appendChild(dot);
+                item.appendChild(document.createTextNode(spec.name));
+                leg.appendChild(item);
+            });
+            card.appendChild(leg);
+            col.appendChild(card);
+            row2d.appendChild(col);
+        });
+        sec2d.appendChild(row2d);
+        container.appendChild(sec2d);
+    }
+
+    // 2. Extracted LaTeX Parameter Equation Blocks
+    if (equations.length) {
+        const sec = document.createElement('div');
+        sec.className = 'mb-4';
+        const h6 = document.createElement('h6');
+        h6.className = 'text-info mb-2';
+        h6.textContent = `Extracted LaTeX Equations (${equations.length})`;
+        sec.appendChild(h6);
+
+        equations.slice(0, 8).forEach(eq => {
+            const box = document.createElement('div');
+            box.className = 'p-2 mb-2 rounded bg-dark border border-secondary d-flex justify-content-between align-items-center gap-2';
+            const mathWrap = document.createElement('div');
+            mathWrap.className = 'overflow-auto flex-grow-1 small text-light';
+            if (window.katex && eq.environment !== 'pdf_text') {
+                try {
+                    const needsAligned = eq.latex.includes('&') && !eq.latex.includes('\\begin{aligned}');
+                    const texExpr = needsAligned ? `\\begin{aligned}${eq.latex}\\end{aligned}` : eq.latex;
+                    window.katex.render(texExpr, mathWrap, { displayMode: true, throwOnError: false });
+                } catch {
+                    mathWrap.textContent = eq.latex;
+                }
+            } else {
+                const code = document.createElement('code');
+                code.textContent = eq.latex;
+                mathWrap.appendChild(code);
+            }
+            box.appendChild(mathWrap);
+
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'btn btn-outline-secondary btn-sm flex-shrink-0';
+            copyBtn.title = 'Copy LaTeX';
+            copyBtn.textContent = 'Copy';
+            copyBtn.onclick = () => navigator.clipboard?.writeText(eq.latex);
+            box.appendChild(copyBtn);
+            sec.appendChild(box);
+        });
+        container.appendChild(sec);
+    }
+
+    // 3. Extracted Figures & Contour Plots
+    if (figures.length) {
+        const sec = document.createElement('div');
+        const h6 = document.createElement('h6');
+        h6.className = 'text-light mb-2';
+        h6.textContent = `Extracted Figures & Contour Plots (${figures.length})`;
+        sec.appendChild(h6);
+
+        const row = document.createElement('div');
+        row.className = 'row g-2';
+        figures.slice(0, 6).forEach(fig => {
+            const col = document.createElement('div');
+            col.className = 'col-md-6';
+            const card = document.createElement('div');
+            card.className = 'p-2 rounded bg-dark border border-secondary h-100';
+
+            const head = document.createElement('div');
+            head.className = 'd-flex justify-content-between align-items-center mb-1';
+            const title = document.createElement('span');
+            title.className = 'small fw-semibold text-light';
+            title.textContent = fig.label || `Figure ${fig.index}`;
+            head.appendChild(title);
+            if (fig.is_contour) {
+                const cBadge = document.createElement('span');
+                cBadge.className = 'badge bg-warning text-dark';
+                cBadge.style.fontSize = '0.68rem';
+                cBadge.textContent = 'Contour Plot';
+                head.appendChild(cBadge);
+            }
+            card.appendChild(head);
+
+            if (fig.asset_filename) {
+                const assetUrl = `${window.APP_ROOT || ''}/api/papers/${encodeURIComponent(arxivId)}/figures/${encodeURIComponent(fig.asset_filename)}`;
+                if (fig.asset_filename.toLowerCase().endsWith('.pdf')) {
+                    const link = document.createElement('a');
+                    link.href = assetUrl;
+                    link.target = '_blank';
+                    link.className = 'btn btn-outline-warning btn-sm mb-2';
+                    link.textContent = `Open Vector PDF Figure (${fig.asset_filename})`;
+                    card.appendChild(link);
+                } else {
+                    const img = document.createElement('img');
+                    img.src = assetUrl;
+                    img.alt = fig.caption || fig.label || 'Extracted figure';
+                    img.className = 'img-fluid rounded border border-secondary mb-2';
+                    img.style.maxHeight = '220px';
+                    img.style.objectFit = 'contain';
+                    card.appendChild(img);
+                }
+            }
+
+            const cap = document.createElement('div');
+            cap.className = 'text-muted';
+            cap.style.fontSize = '0.76rem';
+            renderCaptionWithMath(cap, fig.caption || fig.source_path || 'Extracted manuscript figure');
+            card.appendChild(cap);
+
+            col.appendChild(card);
+            row.appendChild(col);
+        });
+        sec.appendChild(row);
+        container.appendChild(sec);
+    }
+}
+
+async function extractMultimodal(arxivId, forceRefresh = false) {
+    const spinner = document.getElementById('multimodal-spinner');
+    const btn = document.getElementById('extract-multimodal-btn');
+    if (spinner) spinner.classList.remove('d-none');
+    if (btn) btn.disabled = true;
+    try {
+        const url = `/api/papers/${encodeURIComponent(arxivId)}/multimodal`;
+        const resp = await fetch(url, forceRefresh
+            ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }
+            : { method: 'GET' }
+        );
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'Extraction failed');
+        renderMultimodalData(data, arxivId);
+    } catch (err) {
+        const container = document.getElementById('multimodal-content');
+        if (container) {
+            container.innerHTML = '';
+            const p = document.createElement('p');
+            p.className = 'text-danger small mb-0';
+            p.textContent = err.message || 'Failed to extract multimodal data.';
+            container.appendChild(p);
+        }
+    } finally {
+        if (spinner) spinner.classList.add('d-none');
+        if (btn) btn.disabled = false;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const initialMultimodal = {{ multimodal | tojson if multimodal else 'null' }};
+    if (initialMultimodal) {
+        renderMultimodalData(initialMultimodal, {{ paper.arxiv_id | tojson }});
+    }
+});
 </script>
 <style>
 .text-truncate-2 {
