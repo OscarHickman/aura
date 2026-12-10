@@ -19,7 +19,7 @@
 - **Automated Journal Club Pack Generator**:
   - Weekly Marp/Reveal.js Markdown slide decks and dependency-free 16:9 widescreen PDF presentation decks synthesising selected/consensus papers, cosmological constraints, discussion prompts, and cross-paper themes (`aura/journal_club.py`, `/api/groups/<id>/journal-club`, `/api/journal-club/<pack_id>/download`, `python run.py journal-club`, interactive modal & pack history in `group_detail.html`).
 - **Native iOS TestFlight Packaging**:
-  - Automated `macos-15` `build-ios` job in `.github/workflows/deploy.yml` with deterministic build numbering, ephemeral keychain management, `ExportOptions.plist` generator (`mobile/scripts/generate-ios-export-options.js`), TestFlight upload via `xcrun altool`, and unsigned `iphonesimulator` verification fallback when Apple secrets are not yet configured.
+  - Automated `macos-26` (Xcode 26 / Swift 6.2+) `build-ios` job in `.github/workflows/deploy.yml` with deterministic build numbering, ephemeral keychain management, `ExportOptions.plist` generator (`mobile/scripts/generate-ios-export-options.js`), TestFlight upload via `xcrun altool`, and unsigned `iphonesimulator` verification fallback when Apple secrets are not yet configured.
   - iOS ATS home-server support in `mobile/plugins/withHomeServer.js`, iOS background modes & encryption compliance in `mobile/app.json`, and iOS JS bundle export gating in `.github/workflows/ci.yml`.
 
 ---

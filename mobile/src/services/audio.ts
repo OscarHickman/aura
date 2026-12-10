@@ -1,4 +1,9 @@
-import { Audio, AVPlaybackStatus } from 'expo-av';
+import {
+  createAudioPlayer,
+  setAudioModeAsync,
+  type AudioPlayer,
+  type AudioStatus,
+} from 'expo-audio';
 
 export interface AudioPlaybackState {
   isLoaded: boolean;
@@ -10,9 +15,11 @@ export interface AudioPlaybackState {
 }
 
 type AudioStateListener = (state: AudioPlaybackState) => void;
+type StatusSubscription = { remove: () => void };
 
 class AudioBriefingService {
-  private sound: Audio.Sound | null = null;
+  private player: AudioPlayer | null = null;
+  private statusSubscription: StatusSubscription | null = null;
   private currentUrl: string | null = null;
   private listeners: Set<AudioStateListener> = new Set();
   private state: AudioPlaybackState = {
@@ -36,64 +43,82 @@ class AudioBriefingService {
     this.listeners.forEach((listener) => listener(this.state));
   }
 
-  private onPlaybackStatusUpdate = (status: AVPlaybackStatus) => {
+  private onPlaybackStatusUpdate = (status: AudioStatus) => {
+    if (status.error) {
+      this.updateState({ isLoaded: false, isPlaying: false, error: status.error });
+      return;
+    }
+
     if (!status.isLoaded) {
-      if (status.error) {
-        this.updateState({ isLoaded: false, isPlaying: false, error: status.error });
-      }
+      this.updateState({ isLoaded: false, isPlaying: false });
       return;
     }
 
     this.updateState({
       isLoaded: true,
-      isPlaying: status.isPlaying,
-      positionMillis: status.positionMillis,
-      durationMillis: status.durationMillis || 0,
-      rate: status.rate,
+      isPlaying: status.playing,
+      positionMillis: Math.round((status.currentTime || 0) * 1000),
+      durationMillis: Math.round((status.duration || 0) * 1000),
+      rate: status.playbackRate || this.state.rate,
+      error: undefined,
     });
   };
 
   async loadAudio(url: string): Promise<boolean> {
-    if (this.currentUrl === url && this.sound) {
+    if (this.currentUrl === url && this.player) {
       return true;
     }
 
     try {
-      if (this.sound) {
-        await this.sound.unloadAsync();
-        this.sound = null;
+      if (this.player) {
+        this.statusSubscription?.remove();
+        this.statusSubscription = null;
+        this.player.pause();
+        this.player.remove();
+        this.player = null;
       }
 
-      await Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true,
-        shouldDuckAndroid: true,
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        shouldPlayInBackground: true,
+        interruptionMode: 'duckOthers',
       });
 
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: url },
-        { shouldPlay: false, rate: this.state.rate, shouldCorrectPitch: true },
+      const player = createAudioPlayer({ uri: url }, { updateInterval: 500 });
+      player.shouldCorrectPitch = true;
+      player.setPlaybackRate(this.state.rate);
+      this.statusSubscription = player.addListener(
+        'playbackStatusUpdate',
         this.onPlaybackStatusUpdate
       );
 
-      this.sound = sound;
+      this.player = player;
       this.currentUrl = url;
+      this.updateState({
+        isLoaded: true,
+        isPlaying: false,
+        positionMillis: 0,
+        error: undefined,
+      });
       return true;
-    } catch (e: any) {
-      this.updateState({ error: e.message || 'Failed to load audio' });
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : 'Failed to load audio';
+      this.updateState({ error: message });
       return false;
     }
   }
 
   async play(): Promise<void> {
-    if (this.sound) {
-      await this.sound.playAsync();
+    if (this.player) {
+      this.player.play();
+      this.updateState({ isPlaying: true });
     }
   }
 
   async pause(): Promise<void> {
-    if (this.sound) {
-      await this.sound.pauseAsync();
+    if (this.player) {
+      this.player.pause();
+      this.updateState({ isPlaying: false });
     }
   }
 
@@ -106,13 +131,15 @@ class AudioBriefingService {
   }
 
   async seek(positionMillis: number): Promise<void> {
-    if (this.sound) {
-      await this.sound.setPositionAsync(positionMillis);
+    if (this.player) {
+      const clampedMillis = Math.max(0, positionMillis);
+      await this.player.seekTo(clampedMillis / 1000);
+      this.updateState({ positionMillis: clampedMillis });
     }
   }
 
   async skip(deltaMillis: number): Promise<void> {
-    if (this.sound && this.state.isLoaded) {
+    if (this.player && this.state.isLoaded) {
       const target = Math.max(
         0,
         Math.min(this.state.durationMillis, this.state.positionMillis + deltaMillis)
@@ -122,17 +149,20 @@ class AudioBriefingService {
   }
 
   async setRate(rate: number): Promise<void> {
-    if (this.sound) {
-      await this.sound.setRateAsync(rate, true);
+    if (this.player) {
+      this.player.shouldCorrectPitch = true;
+      this.player.setPlaybackRate(rate);
       this.updateState({ rate });
     }
   }
 
   async stopAndUnload(): Promise<void> {
-    if (this.sound) {
-      await this.sound.stopAsync();
-      await this.sound.unloadAsync();
-      this.sound = null;
+    if (this.player) {
+      this.player.pause();
+      this.statusSubscription?.remove();
+      this.statusSubscription = null;
+      this.player.remove();
+      this.player = null;
       this.currentUrl = null;
       this.updateState({ isLoaded: false, isPlaying: false, positionMillis: 0 });
     }
