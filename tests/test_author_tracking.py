@@ -121,6 +121,7 @@ class TestAuthorScoring(unittest.TestCase):
                 embedding_model="all-MiniLM-L6-v2"
             )
         # Override the engine's db with our clean database instance
+        self.engine.db.close()
         self.engine.db = self.db
 
 
@@ -200,6 +201,7 @@ class TestAuthorTrackingWebRoutes(unittest.TestCase):
                 categories=["astro-ph.CO"],
                 embedding_model="all-MiniLM-L6-v2"
             )
+        self.engine.db.close()
         self.engine.db = self.db
 
         with patch("aura.web.app.RecommendationEngine", return_value=self.engine):
@@ -299,6 +301,7 @@ class TestAuthorDigestAndCLI(unittest.TestCase):
                 categories=["astro-ph.CO"],
                 embedding_model="all-MiniLM-L6-v2"
             )
+        self.engine.db.close()
         self.engine.db = self.db
 
 

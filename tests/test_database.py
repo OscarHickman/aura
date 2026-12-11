@@ -460,9 +460,10 @@ class TestPaperDatabase(unittest.TestCase):
         papers = custom_db.get_papers_by_tag("gadget", user_id=2)
         self.assertEqual(len(papers), 1)
         self.assertEqual(papers[0]["arxiv_id"], "2401.sim1")
+        custom_db.close()
 
     def test_velocity_alerts_and_weekly_history(self):
-        from datetime import datetime
+        from aura.timeutil import utcnow
         # 1. Custom simulation_codes and db setup
         custom_db = PaperDatabase(
             Path(self.tmp.name) / "papers_vel.db",
@@ -470,7 +471,7 @@ class TestPaperDatabase(unittest.TestCase):
         )
         
         # 2. Add 6 papers mentioning "sbi" published in the last 2 days
-        now = datetime.utcnow()
+        now = utcnow()
         for i in range(6):
             p = make_paper(f"2401.sbi{i}")
             p["title"] = f"Cosmological SBI analysis part {i}"
@@ -496,6 +497,7 @@ class TestPaperDatabase(unittest.TestCase):
         self.assertEqual(len(active_alerts), 1)
         self.assertEqual(active_alerts[0]["keyword"], "sbi")
         self.assertEqual(active_alerts[0]["paper_count"], 6)
+        custom_db.close()
 
     def test_my_papers_operations(self):
         # 1. Add paper to my_papers

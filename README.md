@@ -5,25 +5,21 @@
 
 # AURA (Automated Understanding of Research Articles)
 
-A powerful research discovery and organization tool. AURA fetches papers from **multiple sources** (arXiv, Semantic Scholar, RSS feeds), ranks them using a personalized neural network preference model, and provides AI-generated summaries and daily digests.
+A research discovery, synthesis, and group-intelligence platform. AURA fetches papers from **multiple sources** (arXiv, NASA ADS, Semantic Scholar, bioRxiv, and custom RSS feeds), ranks them with a personalised PyTorch preference network, extracts cosmological constraints and LaTeX equations, and delivers daily digests, spoken audio briefings, and weekly journal club decks.
 
 ## Key Features
 
-- **Multi-Source Discovery:** Ingest papers from arXiv, Semantic Scholar (with citation counts), and custom journal RSS feeds.
-- **Personalised Ranking:** 5-star rating system with a PyTorch neural network that learns your research interests.
-- **Smart Search:** Toggle between Keyword (FTS) and Semantic search (vector similarity).
-- **Deep Dive Summaries:** Extract full-text PDFs to generate structured summaries (Background, Methods, Results, Significance) in multiple reading modes (expert vs. graduate student).
-- **Research Q&A:** RAG-powered assistant to ask arbitrary questions about a paper's full text, streamed to the UI in real-time.
-- **Trend Radar:** Visual heatmap displaying publication density per topic per week, including publication velocity sparklines and automated trend velocity spike detection.
-- **Auto-Discovery:** Unsupervised topic clustering (K-Means) to find new trends in your field.
-- **Organisation:** Manage personal collections, tags, reading lists (queue), and paper annotations.
-- **Explainable AI:** Score breakdowns and "Because you liked" context for all recommendations.
-- **Modern UI:** Responsive dark-mode interface with infinite scrolling and keyboard shortcuts.
-- **Daily Digest:** Automated daily email digests with AI summaries of top papers.
-- **Weekly Research Briefs:** Synthesised weekly briefs outlining top recommended papers, emerging topics, notable authors, and methodology trends (viewable at `/briefs` and delivered via email).
-- **Android Mobile App:** React Native & Expo companion app with paper triaging, offline reading lists, a mobile paper reader, and a Google Play build pipeline ([mobile/](mobile/)).
+- **Multi-Source Discovery:** Ingest papers from arXiv, NASA ADS (with citation and refereed metadata), Semantic Scholar, bioRxiv, and custom journal RSS feeds.
+- **Personalised Ranking & Active Learning:** 5-star ratings, thumbs-up/down, and skips with calibrated negative weights, multi-interest prototype clustering, and an "Explore Boundary" triage mode.
+- **Multimodal Extraction & Cosmological Contours:** Parses arXiv LaTeX source tarballs and PDFs to extract equations (KaTeX-rendered), contour figures, and cosmological parameter constraints ($\sigma_8, S_8, \Omega_m, H_0, w_0, w_a, n_s, f\sigma_8, \sum m_\nu$) with automated Planck 2018 & DESI DR1 tension comparisons and 2D contour plots.
+- **Lab Group Shared Consensus Feeds:** Differential role-weighted group rankings (`supervisor`, `collaborator`, `postdoc`, `phd_student`, `member`) with inter-rater agreement metrics and consensus badges (`Strong Consensus`, `Supervisor Pick`, `Contested`).
+- **Automated Journal Club Packs:** Generates weekly Marp/Reveal.js Markdown slide decks and 16:9 widescreen PDF presentations from top or consensus papers, with optional email distribution to group members.
+- **Deep Dive Summaries & Interactive Q&A:** Extracts full-text PDFs for structured summaries (*Background*, *Methods*, *Results*, *Significance*) in Expert or Graduate Student modes, plus RAG-powered paper Q&A.
+- **Trend Radar & Weekly Briefs:** Publication velocity heatmaps, sparklines, simulation-code spike alerts, and automated weekly research briefs (`/briefs`).
+- **Reference Manager & Lab Sync:** Two-way Zotero sync, Overleaf/Git `.bib` and LaTeX matrix export, and multi-paper comparative synthesis.
+- **iOS & Android Mobile Companion App:** React Native (Expo SDK 57) app in [mobile/](mobile/) with one-handed triage, offline reading lists, on-device edge preference inference, `expo-audio` commute briefings, push notifications, and automated Google Play & iOS TestFlight (`macos-26` / Xcode 26) CI pipelines.
 
-See [ACHIEVEMENTS.md](ACHIEVEMENTS.md) for the complete milestone and verification log, and [ROADMAP.md](ROADMAP.md) for upcoming phases.
+See [ACHIEVEMENTS.md](ACHIEVEMENTS.md) for the complete milestone and verification log, and [ROADMAP.md](ROADMAP.md) for status and scope.
 
 ## Quick Start
 
@@ -37,13 +33,18 @@ Open `http://127.0.0.1:5000`.
 
 ## Main Commands
 
-- `python run.py fetch` — Discovery from all sources
 - `python run.py serve` — Launch the web interface
+- `python run.py fetch` — Discovery from all configured sources
 - `python run.py summarize --limit 20` — Generate AI summaries
+- `python run.py recommend --limit 10` — Print ranked recommendations
+- `python run.py extract-multimodal <arxiv_id>` — Extract equations, contour figures, and cosmological parameter constraints
+- `python run.py journal-club --group-id 1 --limit 5` — Generate weekly PDF & Markdown journal club slide decks
+- `python run.py export-edge --user-id 1` — Export compact on-device preference profile and optional ONNX head
 - `python run.py email-digest --top-n 3` — Send daily summary email
 - `python run.py weekly-brief` — Generate and email the weekly research brief
-- `python run.py retrain` — Full model retraining
+- `python run.py retrain` — Full preference model retraining
 - `python run.py stats` — System statistics
+- `python run.py doctor` — Validate environment, configuration, and dependencies
 
 ## Summary Provider Setup
 

@@ -2,21 +2,31 @@ import contextvars
 import logging
 import os
 from collections import deque
+from datetime import datetime, timezone
 from typing import Optional
-from pythonjsonlogger import jsonlogger
+
+try:
+    from pythonjsonlogger.json import JsonFormatter as _BaseJsonFormatter
+except ImportError:  # pragma: no cover - python-json-logger < 3 fallback
+    from pythonjsonlogger.jsonlogger import JsonFormatter as _BaseJsonFormatter
+
 import sentry_sdk
 
 # Context variable to hold request_id
 request_id_var: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("request_id", default=None)
 
-class CustomJsonFormatter(jsonlogger.JsonFormatter):
+class CustomJsonFormatter(_BaseJsonFormatter):
     """Custom JSON formatter to inject request_id and custom metadata."""
     def add_fields(self, log_record, record, message_dict):
         super().add_fields(log_record, record, message_dict)
         if not log_record.get("timestamp"):
-            # Format as ISO 8601 string
-            from datetime import datetime
-            log_record["timestamp"] = datetime.utcfromtimestamp(record.created).isoformat() + "Z"
+            # Format as ISO 8601 string in UTC
+            log_record["timestamp"] = (
+                datetime.fromtimestamp(record.created, timezone.utc)
+                .replace(tzinfo=None)
+                .isoformat()
+                + "Z"
+            )
         if not log_record.get("level"):
             log_record["level"] = record.levelname
         if not log_record.get("logger"):
