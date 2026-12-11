@@ -245,11 +245,11 @@ class TestRoadmapHorizons(unittest.TestCase):
 
         # Serve extracted PNG figure asset
         fname = payload["figures"][0]["asset_filename"]
-        img_resp = self.client.get(
+        with self.client.get(
             f"/api/papers/{self.paper_sbi['arxiv_id']}/figures/{fname}", headers=headers
-        )
-        self.assertEqual(img_resp.status_code, 200)
-        self.assertEqual(img_resp.data[:4], b"\x89PNG")
+        ) as img_resp:
+            self.assertEqual(img_resp.status_code, 200)
+            self.assertEqual(img_resp.data[:4], b"\x89PNG")
 
         # Path traversal attempt must fail with 404
         evil_resp = self.client.get(
@@ -363,18 +363,18 @@ class TestRoadmapHorizons(unittest.TestCase):
         self.assertIn("S_8", pack["markdown_content"])
 
         # Download PDF and verify with pypdf PdfReader
-        pdf_resp = self.client.get(pack["pdf_url"], headers=headers)
-        self.assertEqual(pdf_resp.status_code, 200)
-        self.assertEqual(pdf_resp.mimetype, "application/pdf")
-        reader = PdfReader(io.BytesIO(pdf_resp.data))
-        self.assertEqual(len(reader.pages), 4)
-        page0_text = reader.pages[0].extract_text() or ""
-        self.assertIn("Durham Cosmology Weekly Briefing", page0_text)
+        with self.client.get(pack["pdf_url"], headers=headers) as pdf_resp:
+            self.assertEqual(pdf_resp.status_code, 200)
+            self.assertEqual(pdf_resp.mimetype, "application/pdf")
+            reader = PdfReader(io.BytesIO(pdf_resp.data))
+            self.assertEqual(len(reader.pages), 4)
+            page0_text = reader.pages[0].extract_text() or ""
+            self.assertIn("Durham Cosmology Weekly Briefing", page0_text)
 
         # Download Markdown slide deck
-        md_resp = self.client.get(pack["markdown_url"], headers=headers)
-        self.assertEqual(md_resp.status_code, 200)
-        self.assertIn("Cross-Paper Synthesis", md_resp.data.decode("utf-8"))
+        with self.client.get(pack["markdown_url"], headers=headers) as md_resp:
+            self.assertEqual(md_resp.status_code, 200)
+            self.assertIn("Cross-Paper Synthesis", md_resp.data.decode("utf-8"))
 
         # History endpoint lists the saved pack
         hist_resp = self.client.get(f"/api/groups/{gid}/journal-club", headers=headers)
@@ -569,9 +569,9 @@ We find $S_8 = 0.785 \pm 0.015$, $\sigma_8 = 0.808 \pm 0.012$, and $\Omega_m = 0
         onnx_file = self.data_dir / "edge" / f"preference_user_{self.uid_supervisor}.onnx"
         onnx_file.parent.mkdir(parents=True, exist_ok=True)
         onnx_file.write_bytes(b"ONNX_DUMMY_BINARY")
-        r_onnx = self.client.get("/api/edge/preference.onnx", headers=headers)
-        self.assertEqual(r_onnx.status_code, 200)
-        self.assertEqual(r_onnx.data, b"ONNX_DUMMY_BINARY")
+        with self.client.get("/api/edge/preference.onnx", headers=headers) as r_onnx:
+            self.assertEqual(r_onnx.status_code, 200)
+            self.assertEqual(r_onnx.data, b"ONNX_DUMMY_BINARY")
 
         # OpenAPI spec documents all new endpoints
         repo_root = Path(__file__).resolve().parents[1]

@@ -9,11 +9,12 @@ from unittest.mock import MagicMock
 sys.modules['openai'] = MagicMock()
 sys.modules['anthropic'] = MagicMock()
 
-from datetime import datetime, timedelta  # noqa: E402
+from datetime import timedelta  # noqa: E402
 import numpy as np  # noqa: E402
 
 from aura import trends  # noqa: E402
 from aura.database import PaperDatabase  # noqa: E402
+from aura.timeutil import utcnow  # noqa: E402
 
 
 class TestTrends(unittest.TestCase):
@@ -105,8 +106,7 @@ class TestTrends(unittest.TestCase):
             })
             db_path = Path(td) / "papers.db"
             db = PaperDatabase(db_path)
-            from datetime import datetime
-            now_iso = datetime.utcnow().isoformat()
+            now_iso = utcnow().isoformat()
             db.add_paper(
                 {"arxiv_id": "2401.00002", "title": "A Paper", "abstract": "An abstract.",
                  "authors": ["Ada"], "categories": ["astro-ph.CO"], "published": now_iso},
@@ -142,8 +142,7 @@ class TestTrends(unittest.TestCase):
             })
             db_path = Path(td) / "papers.db"
             db = PaperDatabase(db_path)
-            from datetime import datetime
-            now_iso = datetime.utcnow().isoformat()
+            now_iso = utcnow().isoformat()
             db.add_paper(
                 {"arxiv_id": "2401.00003", "title": "A Paper", "abstract": "An abstract.",
                  "authors": ["Ada"], "categories": ["astro-ph.CO"], "published": now_iso},
@@ -186,8 +185,7 @@ class TestTrends(unittest.TestCase):
             db = PaperDatabase(db_path)
 
             # Add a paper published today
-            from datetime import datetime
-            now_iso = datetime.utcnow().isoformat()
+            now_iso = utcnow().isoformat()
             db.add_paper(
                 {
                     "arxiv_id": "2401.00001",
@@ -230,7 +228,7 @@ class TestTrends(unittest.TestCase):
             db = PaperDatabase(db_path)
 
             # Add a paper published today
-            now_iso = datetime.utcnow().isoformat()
+            now_iso = utcnow().isoformat()
             db.add_paper(
                 {
                     "arxiv_id": "2401.00001",
@@ -246,7 +244,7 @@ class TestTrends(unittest.TestCase):
             # Add multiple papers in the past weeks to test spike threshold
             # To get a spike in current week, baseline mean needs to be low
             for i in range(1, 4):
-                past_iso = (datetime.utcnow() - timedelta(days=i*7 + 1)).isoformat()
+                past_iso = (utcnow() - timedelta(days=i*7 + 1)).isoformat()
                 db.add_paper(
                     {
                         "arxiv_id": f"2401.0000{i+1}",

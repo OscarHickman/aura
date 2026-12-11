@@ -63,6 +63,7 @@ class TestE2EFlow(unittest.TestCase):
                 categories=["astro-ph.CO", "astro-ph.SR"],
                 embedding_model="dummy-model"
             )
+            self.addCleanup(engine.close)
 
             # --- FETCH ---
             new_count = engine.fetch_new_papers(max_results=2)

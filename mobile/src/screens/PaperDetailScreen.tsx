@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -58,7 +58,17 @@ export const PaperDetailScreen: React.FC<PaperDetailScreenProps> = ({ route, nav
   // BibTeX state
   const [isCopyingBibtex, setIsCopyingBibtex] = useState<boolean>(false);
   const [isBibtexCopied, setIsBibtexCopied] = useState<boolean>(false);
+  const bibtexTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isZoteroSyncing, setIsZoteroSyncing] = useState<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      if (bibtexTimerRef.current) {
+        clearTimeout(bibtexTimerRef.current);
+        bibtexTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Q&A state
   const [question, setQuestion] = useState<string>('');
@@ -225,7 +235,13 @@ export const PaperDetailScreen: React.FC<PaperDetailScreenProps> = ({ route, nav
       const res = await api.getPaperBibtex(arxivId);
       await Clipboard.setStringAsync(res.bibtex);
       setIsBibtexCopied(true);
-      setTimeout(() => setIsBibtexCopied(false), 2500);
+      if (bibtexTimerRef.current) {
+        clearTimeout(bibtexTimerRef.current);
+      }
+      bibtexTimerRef.current = setTimeout(() => {
+        setIsBibtexCopied(false);
+        bibtexTimerRef.current = null;
+      }, 2500);
       Alert.alert('BibTeX Copied', 'Citation entry copied to your clipboard.');
     } catch (err: any) {
       Alert.alert('BibTeX Error', err.message || 'Failed to generate BibTeX citation');

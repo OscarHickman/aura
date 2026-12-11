@@ -1,10 +1,11 @@
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from aura import briefs
+from aura.timeutil import utcnow
 
 
 class TestResearchBriefs(unittest.TestCase):
@@ -64,7 +65,7 @@ class TestResearchBriefs(unittest.TestCase):
 
     def test_get_weekly_recommendations(self):
         engine = Mock()
-        now = datetime.utcnow()
+        now = utcnow()
         recent_pub = (now - timedelta(days=2)).isoformat() + "Z"
         old_pub = (now - timedelta(days=10)).isoformat() + "Z"
         

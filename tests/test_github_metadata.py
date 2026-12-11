@@ -145,6 +145,7 @@ class TestGitHubMetadata(unittest.TestCase):
             embedding_model="all-MiniLM-L6-v2",
         )
 
+        engine.db.close()
         engine.db = self.db
 
         paper = make_paper(

@@ -60,6 +60,7 @@ class TestNewHorizons(unittest.TestCase):
         self.db.add_paper(self.paper3, embedding=emb3)
 
     def tearDown(self):
+        self.db.close()
         self.temp_dir.cleanup()
 
     def test_model_calibrated_weights(self):
@@ -95,6 +96,7 @@ class TestNewHorizons(unittest.TestCase):
     def test_prototype_clustering_and_exploration(self):
         """Verify recommender multi-interest prototype clustering and boundary exploration."""
         engine = RecommendationEngine(categories=["astro-ph.CO"], data_dir=self.temp_dir.name)
+        self.addCleanup(engine.close)
         engine.db.add_paper(self.paper1, embedding=np.ones(384, dtype=np.float32) * 0.1)
         engine.db.add_paper(self.paper2, embedding=np.ones(384, dtype=np.float32) * 0.2)
         engine.rate_paper("2401.00001", rating=5, user_id=1)
@@ -183,6 +185,7 @@ class TestNewHorizons(unittest.TestCase):
     def test_web_routes_for_new_horizons(self):
         """Verify REST endpoints for clusters, zotero, git-sync, compare, and audio."""
         engine = RecommendationEngine(categories=["astro-ph.CO"], data_dir=self.temp_dir.name)
+        self.addCleanup(engine.close)
         engine.db.add_paper(self.paper1, embedding=np.ones(384, dtype=np.float32) * 0.1)
         engine.db.add_paper(self.paper2, embedding=np.ones(384, dtype=np.float32) * 0.2)
 
