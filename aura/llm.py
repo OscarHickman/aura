@@ -984,6 +984,7 @@ def generate_full_summary(
     # Call LLM provider with expanded fallback chain
     providers_to_try = [provider.lower()] if provider else get_effective_providers_order()
     
+    payload: dict[str, Any]
     for p in providers_to_try:
         try:
             if p == "groq":
