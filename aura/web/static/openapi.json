@@ -3,7 +3,7 @@
   "info": {
     "title": "AURA API",
     "description": "REST API for AURA (Automated Understanding of Research Articles), a self-hostable research paper discovery, recommendation, and organization engine.",
-    "version": "1.8.2"
+    "version": "1.9.0"
   },
   "servers": [
     {
@@ -1906,6 +1906,20 @@
         "responses": {
           "200": {
             "description": "PDF or Markdown file"
+          }
+        }
+      }
+    },
+    "/api/admin/jobs": {
+      "get": {
+        "summary": "Scheduled job health (admin only)",
+        "description": "Returns the latest state of each scheduled job. States: ok, running, waiting, failed, stalled, overdue.",
+        "responses": {
+          "200": {
+            "description": "Job states and the number needing attention"
+          },
+          "403": {
+            "description": "Administrator access required"
           }
         }
       }

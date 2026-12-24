@@ -100,6 +100,8 @@ def cmd_fetch(args, config):
     )
     print(f"Added {count} new papers to database.")
     engine.close()
+    if engine.last_fetch_found == 0:
+        sys.exit("No paper source returned any papers; see the log for the request errors.")
 
 
 def cmd_summarize(args, config):
@@ -119,6 +121,11 @@ def cmd_summarize(args, config):
     )
     print(json.dumps(result, indent=2))
     engine.close()
+    if result.get("ai_outage"):
+        sys.exit(
+            "No AI provider answered, so every summary only quotes the abstract. Check the provider "
+            "keys and models, or set the provider order to just 'extractive' if that is intended."
+        )
 
 
 def cmd_recommend(args, config):
@@ -666,6 +673,10 @@ def main():
 
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config file")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging")
+    parser.add_argument(
+        "--scheduled", action="store_true",
+        help="Record this run in the scheduled job history shown to admins",
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Command")
 
@@ -867,7 +878,13 @@ def main():
         "export-edge": cmd_export_edge,
     }
 
-    commands[args.command](args, config)
+    if not args.scheduled:
+        commands[args.command](args, config)
+        return
+
+    from aura.jobs import record_job
+    with record_job(config.get("data_dir", "data"), args.command):
+        commands[args.command](args, config)
 
 
 if __name__ == "__main__":

@@ -61,6 +61,8 @@ python run.py serve --scheduler
 
 - **`email_digest.py`** — Sends email digests with top-ranked papers and summaries. Reads SMTP config from `user_credentials/email_config.json` if present, otherwise the `email` section of `config.yaml`.
 
+- **`jobs.py`** — Records each `run.py --scheduled <command>` run (used by `docker/crontab`) and reports failed, stalled or overdue jobs. Add new cron jobs to `SCHEDULED_JOBS` as well as the crontab.
+
 ### Web UI (`aura/web/app.py`)
 Flask REST API with routes for:
 - `GET /papers` — List papers with filters and pagination

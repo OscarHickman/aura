@@ -51,7 +51,7 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark border-bottom border-secondary">
+    <nav class="navbar navbar-expand-xl navbar-dark bg-dark border-bottom border-secondary">
         <div class="container">
             <a class="navbar-brand" href="{{ request.script_root }}/">
                 <i class="bi bi-stars"></i> AURA
@@ -61,7 +61,7 @@
             </button>
             <div class="collapse navbar-collapse" id="navbarNav">
                 {% if current_user.is_authenticated %}
-                <ul class="navbar-nav">
+                <ul class="navbar-nav text-nowrap">
                     <li class="nav-item">
                         <a class="nav-link" href="{{ request.script_root }}/"><i class="bi bi-house"></i> Dashboard</a>
                     </li>
@@ -72,44 +72,34 @@
                         <a class="nav-link" href="{{ request.script_root }}/reading-list"><i class="bi bi-bookmark-star"></i> Reading List</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/my-papers"><i class="bi bi-person-workspace"></i> My Papers</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/papers?filter=liked"><i class="bi bi-hand-thumbs-up"></i> Liked</a>
-                    </li>
-                    <li class="nav-item">
                         <a class="nav-link" href="{{ request.script_root }}/topics"><i class="bi bi-diagram-3"></i> Topics</a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link" href="{{ request.script_root }}/trends"><i class="bi bi-graph-up"></i> Trends</a>
                     </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/briefs"><i class="bi bi-mailbox"></i> Briefs</a>
+                    <li class="nav-item dropdown">
+                        <button class="nav-link dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">More</button>
+                        <ul class="dropdown-menu dropdown-menu-dark">
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/briefs"><i class="bi bi-mailbox me-1"></i>Briefs</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/groups"><i class="bi bi-people me-1"></i>Groups</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/my-papers"><i class="bi bi-person-workspace me-1"></i>My Papers</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/papers?filter=liked"><i class="bi bi-hand-thumbs-up me-1"></i>Liked</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/notes"><i class="bi bi-journal-text me-1"></i>Notes</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/collections"><i class="bi bi-collection me-1"></i>Collections</a></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/fetch"><i class="bi bi-cloud-download me-1"></i>Fetch</a></li>
+                            {% if current_user.is_admin %}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{{ request.script_root }}/admin"><i class="bi bi-shield-lock me-1"></i>Admin</a></li>
+                            {% endif %}
+                        </ul>
                     </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/notes"><i class="bi bi-journal-text"></i> Notes</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/groups"><i class="bi bi-people"></i> Groups</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/collections"><i class="bi bi-collection"></i> Collections</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/fetch"><i class="bi bi-cloud-download"></i> Fetch</a>
-                    </li>
-                    {% if current_user.is_admin %}
-                    <li class="nav-item">
-                        <a class="nav-link" href="{{ request.script_root }}/admin"><i class="bi bi-shield-lock"></i> Admin</a>
-                    </li>
-                    {% endif %}
                 </ul>
                 {% endif %}
                 <div class="d-flex ms-auto align-items-center gap-2">
                     {% if current_user.is_authenticated %}
                     <form class="d-flex" action="{{ request.script_root }}/papers" method="get">
-                        <div class="input-group">
-                            <select class="form-select border-secondary bg-dark text-light" style="max-width: 110px;" name="mode">
+                        <div class="input-group flex-nowrap">
+                            <select class="form-select border-secondary bg-dark text-light" style="max-width: 125px;" name="mode">
                                 <option value="fts" {% if request.args.get('mode') != 'semantic' %}selected{% endif %}>Keyword</option>
                                 <option value="semantic" {% if request.args.get('mode') == 'semantic' %}selected{% endif %}>Semantic</option>
                             </select>
@@ -142,6 +132,22 @@
     </nav>
 
     <main class="container mt-4">
+        {% if current_user.is_authenticated and current_user.is_admin and request.endpoint != 'admin_panel' %}
+        <div class="alert alert-warning d-none" id="job-alert" role="status">
+            <i class="bi bi-exclamation-triangle me-1"></i><span></span>
+            <a class="alert-link" href="{{ request.script_root }}/admin#scheduled-jobs">View details</a>
+        </div>
+        <script>
+        fetch('/api/admin/jobs').then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).then(data => {
+            const problems = data.jobs.filter(job => job.needs_attention);
+            if (!problems.length) return;
+            const banner = document.getElementById('job-alert');
+            banner.querySelector('span').textContent =
+                'Scheduled jobs need attention: ' + problems.map(job => `${job.label} (${job.state})`).join(', ') + '. ';
+            banner.classList.remove('d-none');
+        }).catch(err => console.warn('Could not check scheduled jobs:', err));
+        </script>
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
 

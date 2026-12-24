@@ -3,6 +3,8 @@
 import json
 import logging
 import sqlite3
+import threading
+import weakref
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -13,26 +15,56 @@ from aura.timeutil import utcnow
 logger = logging.getLogger(__name__)
 
 
+class _Connection(sqlite3.Connection):
+    """A connection that can be weakly referenced, so finished threads release theirs."""
+
+
 class PaperDatabase:
-    """SQLite database for papers, embeddings, and user feedback."""
+    """SQLite database for papers, embeddings, and user feedback.
+
+    Threads may share an instance: each gets its own connection, because sharing one
+    lets parallel requests read each other's results and lose writes.
+    """
 
     def __init__(self, db_path: str | Path, simulation_codes: list[str] | None = None):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False, timeout=30.0)
-        self.conn.row_factory = sqlite3.Row
-        try:
-            self.conn.execute("PRAGMA journal_mode=WAL;")
-            self.conn.execute("PRAGMA busy_timeout=10000;")
-            self.conn.execute("PRAGMA foreign_keys=ON;")
-        except Exception as e:
-            logger.warning(f"Could not set SQLite WAL mode or busy timeout: {e}")
+        self._local = threading.local()
+        self._connections: weakref.WeakSet[_Connection] = weakref.WeakSet()
+        self._connections_lock = threading.Lock()
+        self._closed = False
         self.simulation_codes = simulation_codes or [
             "IllustrisTNG", "CAMELS", "EAGLE", "Millennium", "GADGET",
             "RAMSES", "GALFORM", "CAMB", "CLASS", "Cobaya", "emcee",
             "MultiNest", "PolyChord", "JAX", "sbi"
         ]
         self._create_tables()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """The calling thread's connection, opened on first use."""
+        connection = getattr(self._local, "conn", None)
+        if connection is None:
+            connection = self._local.conn = self._connect()
+        return connection
+
+    def _connect(self) -> _Connection:
+        with self._connections_lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            # check_same_thread=False lets close() close connections other threads opened.
+            connection = sqlite3.connect(
+                str(self.db_path), check_same_thread=False, timeout=30.0, factory=_Connection
+            )
+            self._connections.add(connection)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA journal_mode=WAL;")
+            connection.execute("PRAGMA busy_timeout=10000;")
+            connection.execute("PRAGMA foreign_keys=ON;")
+        except sqlite3.Error as e:
+            logger.warning(f"Could not set SQLite WAL mode or busy timeout: {e}")
+        return connection
 
     def _create_tables(self) -> None:
         """Create database tables if they don't exist."""
@@ -131,6 +163,16 @@ class PaperDatabase:
                 num_papers INTEGER NOT NULL,
                 categories TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS job_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT,
+                started_at TEXT NOT NULL,
+                finished_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_job_runs_job ON job_runs(job, id);
 
             CREATE TABLE IF NOT EXISTS task_history (
                 task_id TEXT PRIMARY KEY,
@@ -3554,8 +3596,18 @@ class PaperDatabase:
             return False
 
     def close(self) -> None:
-        """Close the database connection."""
-        self.conn.close()
+        """Close every thread's database connection."""
+        with self._connections_lock:
+            self._closed = True
+            for connection in list(self._connections):
+                connection.close()
+
+    def discard_unfinished_transaction(self) -> None:
+        """Roll back anything this thread left uncommitted, which would block other writers."""
+        connection = getattr(self._local, "conn", None)
+        if connection is not None and connection.in_transaction:
+            logger.warning("Rolling back a database transaction left open by a failed operation")
+            connection.rollback()
 
     def __enter__(self):
         return self

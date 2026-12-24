@@ -21,6 +21,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from ..recommender import RecommendationEngine
 from ..config import get_validated_config
+from ..jobs import get_job_health
 from ..logging_config import setup_logging
 
 import html
@@ -549,6 +550,11 @@ def _register_auth_routes(app: Flask) -> None:
 
 def _register_routes(app: Flask) -> None:
     """Register all route handlers."""
+
+    @app.teardown_request
+    def release_database(_error: BaseException | None) -> None:
+        if engine is not None:
+            engine.db.discard_unfinished_transaction()
 
     @app.before_request
     def check_onboarding():
@@ -2139,7 +2145,18 @@ def _register_routes(app: Flask) -> None:
         fetch_log = engine.db.get_fetch_log(limit=10) if engine else []
         stats_data = engine.get_stats(user_id=_get_current_user_id()) if engine else {}
         groups = engine.db.get_all_groups() if engine else []
-        return render_template("admin.html", users=users, fetch_log=fetch_log, stats=stats_data, groups=groups)
+        jobs = get_job_health(engine.db) if engine else []
+        return render_template(
+            "admin.html", users=users, fetch_log=fetch_log, stats=stats_data, groups=groups, jobs=jobs
+        )
+
+    @app.route("/api/admin/jobs")
+    @login_required
+    def admin_job_health():
+        if not current_user.is_admin:
+            return jsonify({"error": "Forbidden"}), 403
+        jobs = get_job_health(engine.db) if engine else []
+        return jsonify({"jobs": jobs, "needs_attention": sum(job["needs_attention"] for job in jobs)})
 
     @app.route("/api/admin/users/<int:user_id>/suspend", methods=["POST"])
     @login_required
@@ -2693,6 +2710,13 @@ def _register_routes(app: Flask) -> None:
             status = "degraded"
             code = 503
             details["embedder"] = f"error: {str(e)}"
+        # Informational only: a failed job must not mark the web app itself as down.
+        try:
+            failing = any(job["needs_attention"] for job in get_job_health(engine.db)) if engine else False
+            details["scheduled_jobs"] = "needs_attention" if failing else "ok"
+        except Exception:
+            app.logger.exception("Could not read scheduled job health")
+            details["scheduled_jobs"] = "unknown"
         return jsonify({"status": status, "details": details}), code
 
     @app.route("/metrics")

@@ -262,6 +262,16 @@ def get_effective_providers_order(preferred_provider: Optional[str] = None) -> l
     return ordered
 
 
+def is_ai_outage(papers: list[dict], summaries: list[str]) -> bool:
+    """True if AI providers are set up but every summary came from the non-AI fallback."""
+    if not papers or get_effective_providers_order() == ["extractive"]:
+        return False
+    return all(
+        summary in (AI_FAIL_SUMMARY, _summarize_extractive(paper["title"], paper["abstract"]))
+        for paper, summary in zip(papers, summaries)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------

@@ -251,6 +251,7 @@
                     Your preference model is a neural network that learns from your thumbs up/down ratings.
                     The model weights file <strong>is</strong> your preference config.
                 </p>
+                <div class="table-responsive">
                 <table class="table table-sm extra-small">
                     <tr><td>Model File</td><td><code>{{ stats.model.model_path }}</code></td></tr>
                     <tr><td>Total Parameters</td><td>{{ "{:,}".format(stats.model.parameters) }}</td></tr>
@@ -258,6 +259,7 @@
                     <tr><td>Learning Rate</td><td>{{ stats.model.learning_rate }}</td></tr>
                     <tr><td>Total Training Samples</td><td>{{ stats.model.total_trained }}</td></tr>
                 </table>
+                </div>
 
                 {% if stats.model.recent_losses %}
                 <h6 class="extra-small text-muted">Recent Training Losses</h6>

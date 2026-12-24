@@ -607,6 +607,7 @@ class TestWebApp(unittest.TestCase):
         # 1. GET /admin panel
         self.engine.db.get_all_users.return_value = [{"id": 1, "email": "test@example.com", "is_admin": 1, "is_active": 1, "created_at": "2026-01-01T00:00:00"}]
         self.engine.db.get_fetch_log.return_value = []
+        self.engine.db.conn.execute.return_value.fetchall.return_value = []
         resp = self.client.get("/admin")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Admin Panel", resp.data)

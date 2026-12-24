@@ -58,6 +58,31 @@
   </div>
 </div>
 
+<!-- Scheduled Jobs -->
+<div class="card border-secondary mb-4" id="scheduled-jobs">
+  <div class="card-header"><i class="bi bi-calendar-check me-1"></i>Scheduled Jobs</div>
+  <div class="table-responsive">
+    <table class="table table-sm mb-0 align-middle">
+      <thead><tr><th>Job</th><th>Status</th><th>Last run (UTC)</th><th>Last success (UTC)</th><th>Details</th></tr></thead>
+      <tbody>
+        {% set badges = {'ok': 'success', 'running': 'info', 'waiting': 'secondary'} %}
+        {% for job in jobs %}
+        <tr>
+          <td>{{ job.label }}</td>
+          <td><span class="badge bg-{{ badges.get(job.state, 'danger') }}">{{ job.state | capitalize }}</span></td>
+          <td class="text-muted small">{{ job.last_run_at[:16].replace('T', ' ') if job.last_run_at else 'Not recorded yet' }}</td>
+          <td class="text-muted small">{{ job.last_success_at[:16].replace('T', ' ') if job.last_success_at else '–' }}</td>
+          <td class="small text-break">
+            {% if job.error %}{{ job.error }}{% endif %}
+            {% if job.consecutive_failures > 1 %}<span class="text-muted">({{ job.consecutive_failures }} failures in a row)</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <!-- User Management -->
 <div class="card border-secondary mb-4">
   <div class="card-header"><i class="bi bi-people me-1"></i>Users</div>

@@ -202,3 +202,10 @@ This document records the major architectural, algorithmic, infrastructure, and 
   - Replaced retired Groq, Gemini and Claude model names, fixed the Ollama-first crash in the shared LLM executor, and gave trends and briefs the full provider fallback chain.
   - Qdrant search uses the current client API.
   - Emailed rating and unsubscribe links ask for confirmation, so mail scanners can no longer vote or unsubscribe; arXiv fetches retry after rate limits and timeouts; deep summaries no longer invent sections when no AI provider is available.
+
+- **Scheduled Job Monitoring (`v1.9.0`)**:
+  - Every cron run is recorded (`aura/jobs.py`). The admin panel, `/api/admin/jobs` and an in-app banner show jobs that failed, stalled or missed their schedule; admins with the mobile app get one push alert per outage.
+  - A fetch that gets no papers from any source, and summaries where every AI provider failed, now count as failures.
+  - A failed step no longer cancels the rest of the daily run, including the digest.
+  - Each web server thread now has its own SQLite connection. Sharing one let simultaneous requests read each other's rows and lose writes.
+  - The web menu groups less-used pages under "More" so the search box stays usable on laptops; Papers and Settings no longer scroll sideways on phones.

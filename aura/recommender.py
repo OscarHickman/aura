@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 from .database import PaperDatabase
 from .embedder import embed_papers_batch, get_embedding_dim
 from .fetcher import PaperSource, ArxivSource, PaperSourceRegistry
-from .llm import generate_summary, get_default_provider, _load_providers_order
+from .llm import generate_summary, get_default_provider, is_ai_outage, _load_providers_order
 from .model import PreferenceModel
 from aura.timeutil import utcnow
 
@@ -220,6 +220,7 @@ class RecommendationEngine:
             except Exception as e:
                 logger.error(f"Error fetching from {source.__class__.__name__}: {e}")
 
+        self.last_fetch_found = len(all_papers)
         if not all_papers:
             logger.warning("No papers fetched from any source")
             return 0
@@ -396,6 +397,7 @@ class RecommendationEngine:
             "processed": len(papers),
             "updated": updated,
             "failed": failed,
+            "ai_outage": is_ai_outage(papers, summaries),
             "provider": get_default_provider(),
         }
 
