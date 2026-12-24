@@ -10,8 +10,7 @@ printenv | grep -Ev '^(HOME|PWD|OLDPWD|SHLVL|_)=' > /etc/environment
 # Start cron daemon
 if [ "$1" = "gunicorn" ]; then cron; fi
 
-# Run migrations if applicable
-python run.py migrate --check 2>/dev/null || true
+# Schema upgrades run when the app opens the database (aura/database.py).
 
 # Execute container command
 exec "$@"

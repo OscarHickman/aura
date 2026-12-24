@@ -41,7 +41,7 @@ class TestVectorStore(unittest.TestCase):
         mock_search_result = Mock()
         mock_search_result.payload = {"arxiv_id": "2401.00001"}
         mock_search_result.score = 0.95
-        mock_client.search.return_value = [mock_search_result]
+        mock_client.query_points.return_value.points = [mock_search_result]
         
         results = vs.search_similar(np.array([0.1, 0.2, 0.3], dtype=np.float32), limit=2)
         self.assertEqual(len(results), 1)

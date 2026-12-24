@@ -23,7 +23,7 @@ groq>=0.4.0            # Fast default provider with free tier
 apscheduler>=3.10
 
 # Vector store (optional, for production-scale similarity search)
-qdrant-client>=1.9.0
+qdrant-client>=1.10.0
 
 # Dev / Testing
 pytest>=9.1.0

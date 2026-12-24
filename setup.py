@@ -14,7 +14,7 @@ def read_requirements():
 
 setup(
     name="aura-recommender",
-    version="1.8.1",
+    version="1.8.2",
     description="AURA - Personalised arXiv Recommender",
     packages=find_packages(),
     py_modules=["run"],

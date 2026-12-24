@@ -57,7 +57,7 @@ export GROQ_API_KEY=your_key_here
 
 ## Gmail Email Setup
 
-The digest command reads `user_credentials/email_config.json`.
+The digest command reads `user_credentials/email_config.json` if it exists, otherwise the `email` section of `config.yaml`. Set `AURA_BASE_URL` (or `base_url` in the email settings) so links in emails point at your server.
 
 Use Gmail SMTP with an app password (not your normal Gmail password):
 

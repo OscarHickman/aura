@@ -3,6 +3,7 @@
 import html as html_lib
 import json
 import logging
+import os
 import smtplib
 import ssl
 from datetime import date
@@ -31,6 +32,26 @@ def _esc(value: Any) -> str:
     if value is None:
         return ""
     return html_lib.escape(str(value), quote=True)
+
+
+def resolve_base_url(email_config: dict) -> str:
+    """Return the public URL that emailed links should point at."""
+    url = email_config.get("base_url") or os.environ.get("AURA_BASE_URL") or "http://127.0.0.1:5000"
+    return url.rstrip("/")
+
+
+def resolve_secret_key(email_config: dict, data_dir: str | Path) -> Optional[str]:
+    """Return the web app's signing key so one-click rating links verify.
+
+    Scheduled CLI runs have no Flask app, so they read the key it persisted.
+    """
+    configured = email_config.get("secret_key") or os.environ.get("AURA_SECRET_KEY")
+    if configured:
+        return configured
+    try:
+        return (Path(data_dir) / ".secret_key").read_text().strip() or None
+    except OSError:
+        return None
 
 
 def load_email_config(config_path: Optional[str] = None) -> dict:
@@ -474,7 +495,6 @@ def send_top_recommendations_email(
     )
 
     try:
-        import os
         to_email = email_config.get("to_email", "")
         recipient_user = engine.db.get_user_by_email(to_email)
         
@@ -506,7 +526,7 @@ def send_top_recommendations_email(
         logger.info("Generating monthly trends for email digest...")
         trends = generate_monthly_trends(data_dir=data_dir, embedding_model=embedding_model)
         
-        secret_key_val = secret_key or email_config.get("secret_key") or os.environ.get("AURA_SECRET_KEY")
+        secret_key_val = secret_key or resolve_secret_key(email_config, data_dir)
         if not secret_key_val:
             try:
                 from flask import current_app
@@ -518,7 +538,7 @@ def send_top_recommendations_email(
             except Exception:
                 pass
                 
-        base_url_val = base_url or email_config.get("base_url") or os.environ.get("AURA_BASE_URL", "http://127.0.0.1:5000")
+        base_url_val = base_url or resolve_base_url(email_config)
         
         user_id = 1
         unsubscribe_token = None

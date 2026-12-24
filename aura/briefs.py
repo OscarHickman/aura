@@ -1,12 +1,13 @@
 """Weekly research brief generation and distribution."""
 
+import html as html_lib
 import json
 import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
 from .recommender import RecommendationEngine
-from .trends import _generate_generic_text
+from .trends import NO_PROVIDER_MESSAGE, _generate_generic_text
 from aura.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
@@ -92,7 +93,7 @@ Key Papers:
     logger.info(f"Generating weekly research brief for {date_str} using LLM")
     html_content = _generate_generic_text(prompt, max_tokens=2500)
     
-    if not html_content or html_content == "No AI provider available to generate trends.":
+    if not html_content or html_content == NO_PROVIDER_MESSAGE:
         logger.warning("LLM brief generation failed or returned empty. Using fallback template.")
         html_content = build_fallback_brief_html(papers, date_str)
         
@@ -124,9 +125,9 @@ def build_fallback_brief_html(papers: list[dict], date_str: str) -> str:
             
         html += f"""
         <div class="list-group-item bg-transparent text-light border-secondary mb-3 p-3" style="border: 1px solid #333; border-radius: 6px; background-color: #1a1a1a;">
-            <h5 class="mb-1"><a href="/papers/{p['arxiv_id']}" class="text-warning text-decoration-none">{p['title']}</a></h5>
-            <p class="mb-2 text-muted small">By {authors_str} | Categories: {p['categories']}</p>
-            <p class="mb-1 text-light-50 small">{summary}</p>
+            <h5 class="mb-1"><a href="/papers/{p['arxiv_id']}" class="text-warning text-decoration-none">{html_lib.escape(p['title'])}</a></h5>
+            <p class="mb-2 text-muted small">By {html_lib.escape(authors_str)} | Categories: {html_lib.escape(str(p['categories']))}</p>
+            <p class="mb-1 text-light-50 small">{html_lib.escape(summary)}</p>
         </div>
         """
     html += """
@@ -136,11 +137,13 @@ def build_fallback_brief_html(papers: list[dict], date_str: str) -> str:
     <p class="small text-muted">This week's research focuses primarily on the following categories:</p>
     <ul>
     """
-    categories = set()
+    categories: set[str] = set()
     all_authors = []
     for p in papers:
-        cats = [c.strip() for c in p.get("categories", "").split(",") if c.strip()]
-        categories.update(cats)
+        cats = p.get("categories") or []
+        if isinstance(cats, str):
+            cats = cats.split(",")
+        categories.update(c.strip() for c in cats if c.strip())
         
         authors_list = p.get("authors", "[]")
         if isinstance(authors_list, str):
@@ -151,7 +154,7 @@ def build_fallback_brief_html(papers: list[dict], date_str: str) -> str:
         all_authors.extend(authors_list)
         
     for cat in sorted(categories):
-        html += f"<li>{cat}</li>"
+        html += f"<li>{html_lib.escape(cat)}</li>"
         
     html += """
     </ul>
@@ -163,7 +166,7 @@ def build_fallback_brief_html(papers: list[dict], date_str: str) -> str:
     from collections import Counter
     author_counts = Counter(all_authors)
     for author, count in author_counts.most_common(5):
-        html += f"<li>{author} ({count} paper{'s' if count > 1 else ''})</li>"
+        html += f"<li>{html_lib.escape(author)} ({count} paper{'s' if count > 1 else ''})</li>"
         
     html += """
     </ul>
@@ -180,9 +183,8 @@ def send_weekly_brief_email(
     email_config_path: Optional[str] = None,
 ) -> dict:
     """Generate the weekly brief and send it via email."""
-    from .email_digest import load_email_config, _send_smtp_email, _send_graph_email
-    
-    email_config = load_email_config(email_config_path)
+    from .email_digest import _send_graph_email, _send_smtp_email, load_email_config, resolve_base_url
+
     engine = RecommendationEngine(
         data_dir=data_dir,
         categories=categories,
@@ -197,11 +199,19 @@ def send_weekly_brief_email(
         else:
             html_content = generate_weekly_brief_content(engine, date_str)
             engine.db.add_brief(date_str, html_content)
-            
+
+        # The brief is readable in the app, so a missing email setup must not
+        # stop it being generated.
+        try:
+            email_config = load_email_config(email_config_path)
+        except (FileNotFoundError, ValueError) as exc:
+            logger.warning(f"Weekly brief for {date_str} saved but not emailed: {exc}")
+            return {"status": "generated", "sent": False, "message": str(exc)}
+
         subject_prefix = email_config.get("subject_prefix", "AURA")
         subject = f"{subject_prefix} Weekly Research Brief ({date_str})"
         
-        base_url = email_config.get("base_url") or "http://127.0.0.1:5000"
+        base_url = resolve_base_url(email_config)
         text_body = f"Please view your weekly research brief at {base_url}/briefs/{date_str}"
         
         email_html = f"""

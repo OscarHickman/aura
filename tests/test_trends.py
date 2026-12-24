@@ -44,8 +44,8 @@ class TestTrends(unittest.TestCase):
             loaded_dict = trends.load_topics(td)
             self.assertEqual(loaded_dict, custom_topics_dict)
 
-    @patch("aura.trends._load_providers_order", return_value=["groq", "openai", "anthropic"])
-    @patch("aura.trends._resolve_api_key", return_value="some-api-key")
+    @patch("aura.llm.get_effective_providers_order", return_value=["groq", "openai", "anthropic"])
+    @patch("aura.llm._resolve_api_key", return_value="some-api-key")
     def test_generate_generic_text_providers(self, mock_resolve_key, mock_order):
         # 1. Test Groq success
         with patch("groq.Groq") as mock_groq_cls:

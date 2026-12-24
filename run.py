@@ -18,7 +18,10 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Optional
 
+DEFAULT_CONFIG = "config.yaml"
+LEGACY_EMAIL_CONFIG = Path("user_credentials/email_config.json")
 
 
 def load_config(config_path: str = "config.yaml") -> dict:
@@ -33,6 +36,11 @@ def load_config(config_path: str = "config.yaml") -> dict:
     except Exception as e:
         print(f"Configuration Error: {e}", file=sys.stderr)
         sys.exit(1)
+
+
+def default_email_config_path() -> Optional[str]:
+    """Return the legacy email JSON if it exists; None means config.yaml's email section."""
+    return str(LEGACY_EMAIL_CONFIG) if LEGACY_EMAIL_CONFIG.exists() else None
 
 
 def cmd_migrate(args, config):
@@ -656,7 +664,7 @@ def main():
         description="AURA - Personalised arXiv Recommender"
     )
 
-    parser.add_argument("--config", default="config.yaml", help="Path to config file")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config file")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose logging")
 
     subparsers = parser.add_subparsers(dest="command", help="Command")
@@ -713,8 +721,8 @@ def main():
     )
     email_parser.add_argument(
         "--email-config",
-        default="user_credentials/email_config.json",
-        help="Path to email config JSON",
+        default=default_email_config_path(),
+        help="Path to email config JSON (default: the legacy file if present, else config.yaml)",
     )
 
     # group digest
@@ -730,8 +738,8 @@ def main():
     )
     group_parser.add_argument(
         "--email-config",
-        default="user_credentials/email_config.json",
-        help="Path to email config JSON",
+        default=default_email_config_path(),
+        help="Path to email config JSON (default: the legacy file if present, else config.yaml)",
     )
 
     # weekly-brief
@@ -745,8 +753,8 @@ def main():
     )
     brief_parser.add_argument(
         "--email-config",
-        default="user_credentials/email_config.json",
-        help="Path to email config JSON",
+        default=default_email_config_path(),
+        help="Path to email config JSON (default: the legacy file if present, else config.yaml)",
     )
 
     # stats
@@ -800,8 +808,8 @@ def main():
     jc_parser.add_argument("--email", action="store_true", help="Also email PDF pack to group members")
     jc_parser.add_argument(
         "--email-config",
-        default="user_credentials/email_config.json",
-        help="Path to email config JSON",
+        default=default_email_config_path(),
+        help="Path to email config JSON (default: the legacy file if present, else config.yaml)",
     )
 
     # extract-multimodal
@@ -820,6 +828,8 @@ def main():
     edge_parser.add_argument("--user-id", type=int, default=1, help="User ID to export")
 
     args = parser.parse_args()
+    if getattr(args, "email_config", "") is None and args.config != DEFAULT_CONFIG:
+        args.email_config = args.config
 
     # Setup logging
     level = logging.DEBUG if args.verbose else logging.INFO

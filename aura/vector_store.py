@@ -117,11 +117,11 @@ class QdrantVectorStore(VectorStore):
         if not self.client:
             return []
         try:
-            results = self.client.search(
+            results = self.client.query_points(
                 collection_name=self.collection_name,
-                query_vector=query_emb.tolist(),
+                query=query_emb.tolist(),
                 limit=limit
-            )
+            ).points
             return [(r.payload["arxiv_id"], float(r.score)) for r in results if r.payload and "arxiv_id" in r.payload]
         except Exception as e:
             logger.error(f"Failed to search similar points in Qdrant collection '{self.collection_name}': {e}")

@@ -20,6 +20,18 @@ from aura.latex_export import (
 from aura.web.app import create_app
 
 
+_no_llm = patch("aura.trends.execute_llm", return_value=None)
+
+
+def setUpModule():
+    """Force the no-provider path; otherwise a developer's API keys make live calls."""
+    _no_llm.start()
+
+
+def tearDownModule():
+    _no_llm.stop()
+
+
 class TestLatexExport(unittest.TestCase):
     """Test suite for LaTeX generation, BibTeX formatting, and zip packaging."""
 

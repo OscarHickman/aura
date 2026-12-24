@@ -18,6 +18,16 @@ _warned_messages: set[str] = set()
 _provider_config_cache: dict[str, dict] = {}
 _providers_order_cache: Optional[list[str]] = None
 
+# Tried in order after any model set in config. Providers retire model names
+# without notice, so prefer rolling aliases where the provider offers them.
+GROQ_MODELS = ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+GOOGLE_MODELS = ("gemini-flash-lite-latest", "gemini-flash-latest")
+ANTHROPIC_MODELS = ("claude-haiku-5-5", "claude-sonnet-5-6")
+
+# Reasoning models spend output tokens thinking before they answer; without
+# headroom a short limit yields an empty or truncated reply.
+REASONING_TOKEN_ALLOWANCE = 1024
+
 
 # ---------------------------------------------------------------------------
 # Config loading
@@ -109,6 +119,51 @@ def _resolve_api_key(
 def _get_provider_setting(provider: str, key: str, default=None):
     """Read an optional provider-specific setting from its config file."""
     return _load_provider_config(provider).get(key, default)
+
+
+def _candidate_models(provider: str, defaults: tuple[str, ...]) -> list[str]:
+    """Return the configured model (if any) followed by the defaults, without duplicates."""
+    configured = _get_provider_setting(provider, "model")
+    return list(dict.fromkeys(m for m in (configured, *defaults) if m))
+
+
+def _groq_token_args(model: str, max_tokens: int) -> dict[str, Any]:
+    """Build Groq token arguments, leaving reasoning models room to answer."""
+    if "gpt-oss" not in model:
+        return {"max_tokens": max_tokens}
+    return {
+        "max_tokens": max_tokens + REASONING_TOKEN_ALLOWANCE,
+        "extra_body": {"reasoning_effort": "low"},
+    }
+
+
+def _google_max_tokens(model: str, max_tokens: int) -> int:
+    """Return the Gemini output limit, leaving thinking models room to answer."""
+    return max_tokens if "lite" in model else max_tokens + REASONING_TOKEN_ALLOWANCE
+
+
+def _google_generate(
+    model: str, prompt: str, api_key: str, max_tokens: int, temperature: float
+) -> Optional[str]:
+    """Call Gemini over REST and return its text, or None if it gave no answer."""
+    response = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": api_key},
+        json={
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": _google_max_tokens(model, max_tokens),
+            },
+        },
+        timeout=30,
+    )
+    if response.status_code != 200:
+        logger.warning(f"Google Gemini model '{model}' returned HTTP {response.status_code}")
+        return None
+    candidates = response.json().get("candidates") or [{}]
+    parts = candidates[0].get("content", {}).get("parts", [])
+    return "".join(part.get("text", "") for part in parts).strip() or None
 
 
 def _build_summary_prompt(title: str, abstract: str) -> str:
@@ -290,16 +345,7 @@ def _summarize_groq(
         )
         return None
 
-    configured_model = _get_provider_setting("groq", "model")
-    candidate_models = [
-        model
-        for model in [
-            configured_model,
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
-        ]
-        if model
-    ]
+    candidate_models = _candidate_models("groq", GROQ_MODELS)
 
     try:
         client = Groq(api_key=api_key)
@@ -310,10 +356,13 @@ def _summarize_groq(
                 message = client.chat.completions.create(
                     messages=[{"role": "user", "content": prompt}],
                     model=model_name,
-                    max_tokens=150,
                     temperature=0.5,
+                    **_groq_token_args(model_name, 150),
                 )
-                return _clean_summary_text(message.choices[0].message.content)
+                summary = _clean_summary_text(message.choices[0].message.content)
+                if summary:
+                    return summary
+                logger.warning(f"Groq model '{model_name}' returned an empty summary")
             except Exception as error:
                 error_str = str(error).lower()
                 if (
@@ -345,37 +394,32 @@ def _summarize_google(
         )
         return None
 
-    configured_model = _get_provider_setting("google", "model")
-    candidate_models = [
-        m
-        for m in [
-            configured_model,
-            "gemini-2.0-flash",
-            "gemini-1.5-flash",
-            "gemini-1.5-flash-8b",
-            "gemini-2.0-flash-lite-preview-02-05",
-            "gemini-1.5-pro",
-        ]
-        if m
-    ]
-
-    payload: Any = {
-        "contents": [{"parts": [{"text": _build_summary_prompt(title, abstract)}]}],
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 150},
-    }
+    candidate_models = _candidate_models("google", GOOGLE_MODELS)
 
     delays = (0, 2, 5) if retry else (0,)
 
     for model_name in candidate_models:
+        payload: Any = {
+            "contents": [{"parts": [{"text": _build_summary_prompt(title, abstract)}]}],
+            "generationConfig": {
+                "temperature": 0.4,
+                "maxOutputTokens": _google_max_tokens(model_name, 150),
+            },
+        }
         endpoint = (
             "https://generativelanguage.googleapis.com/v1beta/"
-            f"models/{model_name}:generateContent?key={api_key}"
+            f"models/{model_name}:generateContent"
         )
         for delay_seconds in delays:
             if delay_seconds:
                 time.sleep(delay_seconds)
             try:
-                response = requests.post(endpoint, json=payload, timeout=25)
+                response = requests.post(
+                    endpoint,
+                    headers={"x-goog-api-key": api_key},
+                    json=payload,
+                    timeout=25,
+                )
                 if response.status_code == 200:
                     data = response.json()
                     candidates = data.get("candidates", [])
@@ -722,17 +766,7 @@ def _summarize_anthropic(
         )
         return None
 
-    configured_model = _get_provider_setting("anthropic", "model")
-    candidate_models = [
-        m
-        for m in [
-            configured_model,
-            "claude-3-5-haiku-20241022",
-            "claude-3-haiku-20240307",
-            "claude-3-5-sonnet-20241022",
-        ]
-        if m
-    ]
+    candidate_models = _candidate_models("anthropic", ANTHROPIC_MODELS)
 
     try:
         client = anthropic.Anthropic(api_key=api_key)
@@ -958,54 +992,31 @@ def generate_full_summary(
                 if not resolved_key:
                     continue
                 client = Groq(api_key=resolved_key)
-                for model_name in [
-                    _get_provider_setting("groq", "model"),
-                    "llama-3.3-70b-versatile",
-                    "llama-3.1-8b-instant",
-                ]:
-                    if not model_name:
-                        continue
+                for model_name in _candidate_models("groq", GROQ_MODELS):
                     try:
                         message = client.chat.completions.create(
                             messages=[{"role": "user", "content": prompt}],
                             model=model_name,
-                            max_tokens=1000,
                             temperature=0.3,
+                            **_groq_token_args(model_name, 1000),
                         )
-                        return (message.choices[0].message.content or "").strip()
-                    except Exception:
-                        continue
+                        content = (message.choices[0].message.content or "").strip()
+                        if content:
+                            return content
+                    except Exception as error:
+                        logger.warning(f"Groq model '{model_name}' failed: {type(error).__name__}")
 
             elif p == "google":
                 resolved_key = _resolve_api_key(api_key, "GOOGLE_API_KEY", "google")
                 if not resolved_key:
                     continue
-                for model_name in [
-                    _get_provider_setting("google", "model"),
-                    "gemini-2.0-flash",
-                    "gemini-1.5-flash",
-                    "gemini-1.5-pro",
-                ]:
-                    if not model_name:
-                        continue
+                for model_name in _candidate_models("google", GOOGLE_MODELS):
                     try:
-                        endpoint = (
-                            "https://generativelanguage.googleapis.com/v1beta/"
-                            f"models/{model_name}:generateContent?key={resolved_key}"
-                        )
-                        payload: dict[str, Any] = {
-                            "contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1000},
-                        }
-                        response = requests.post(endpoint, json=payload, timeout=30)
-                        if response.status_code == 200:
-                            data = response.json()
-                            candidates = data.get("candidates", [])
-                            if candidates:
-                                parts = candidates[0].get("content", {}).get("parts", [])
-                                return "".join(part.get("text", "") for part in parts).strip()
-                    except Exception:
-                        continue
+                        content = _google_generate(model_name, prompt, resolved_key, 1000, 0.3)
+                        if content:
+                            return content
+                    except Exception as error:
+                        logger.warning(f"Google model '{model_name}' failed: {type(error).__name__}")
 
             elif p == "openrouter":
                 resolved_key = _resolve_api_key(api_key, "OPENROUTER_API_KEY", "openrouter")
@@ -1101,7 +1112,7 @@ def generate_full_summary(
                 if not resolved_key:
                     continue
                 client = anthropic.Anthropic(api_key=resolved_key)
-                for model_name in ["claude-3-5-haiku-20241022", "claude-3-5-sonnet-20241022"]:
+                for model_name in _candidate_models("anthropic", ANTHROPIC_MODELS):
                     try:
                         message = client.messages.create(
                             model=model_name,
@@ -1167,16 +1178,15 @@ def stream_ask_paper(
                 if not resolved_key:
                     continue
                 client = Groq(api_key=resolved_key)
-                configured_model = _get_provider_setting("groq", "model")
-                candidate_models = [m for m in [configured_model, "llama-3.3-70b-versatile", "llama-3.1-8b-instant"] if m]
+                candidate_models = _candidate_models("groq", GROQ_MODELS)
                 for model_name in candidate_models:
                     try:
                         stream = client.chat.completions.create(
                             messages=[{"role": "user", "content": prompt}],
                             model=model_name,
-                            max_tokens=1000,
                             temperature=0.3,
                             stream=True,
+                            **_groq_token_args(model_name, 1000),
                         )
                         has_yielded = False
                         for chunk in stream:
@@ -1193,17 +1203,26 @@ def stream_ask_paper(
                 resolved_key = _resolve_api_key(api_key, "GOOGLE_API_KEY", "google")
                 if not resolved_key:
                     continue
-                for model_name in ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite"]:
+                for model_name in _candidate_models("google", GOOGLE_MODELS):
                     try:
                         endpoint = (
                             "https://generativelanguage.googleapis.com/v1beta/"
-                            f"models/{model_name}:streamGenerateContent?key={resolved_key}"
+                            f"models/{model_name}:streamGenerateContent?alt=sse"
                         )
                         payload: dict[str, Any] = {
                             "contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1000},
+                            "generationConfig": {
+                                "temperature": 0.3,
+                                "maxOutputTokens": _google_max_tokens(model_name, 1000),
+                            },
                         }
-                        response = requests.post(endpoint, json=payload, stream=True, timeout=30)
+                        response = requests.post(
+                            endpoint,
+                            headers={"x-goog-api-key": resolved_key},
+                            json=payload,
+                            stream=True,
+                            timeout=30,
+                        )
                         response.raise_for_status()
                         has_yielded = False
                         for line in response.iter_lines():
@@ -1211,6 +1230,7 @@ def stream_ask_paper(
                                 line_str = line.decode("utf-8").strip()
                                 if not line_str or line_str == "[" or line_str == "]":
                                     continue
+                                line_str = line_str.removeprefix("data:").strip()
                                 if line_str.startswith(","):
                                     line_str = line_str[1:].strip()
                                 try:
@@ -1363,7 +1383,7 @@ def stream_ask_paper(
                 client = anthropic.Anthropic(api_key=resolved_key)
                 has_yielded = False
                 with client.messages.stream(
-                    model="claude-3-5-haiku-20241022",
+                    model=_candidate_models("anthropic", ANTHROPIC_MODELS)[0],
                     max_tokens=1000,
                     messages=[{"role": "user", "content": prompt}],
                 ) as stream:
@@ -1405,44 +1425,32 @@ def execute_llm(
                 if not key:
                     continue
                 client = Groq(api_key=key)
-                configured_model = _get_provider_setting("groq", "model")
-                candidate_models = [m for m in [configured_model, "llama-3.1-8b-instant", "llama-3.3-70b-versatile"] if m]
+                candidate_models = _candidate_models("groq", GROQ_MODELS)
                 for model_name in candidate_models:
                     try:
                         message = client.chat.completions.create(
                             messages=[{"role": "user", "content": prompt}],
                             model=model_name,
-                            max_tokens=max_tokens,
                             temperature=temperature,
+                            **_groq_token_args(model_name, max_tokens),
                         )
-                        return (message.choices[0].message.content or "").strip()
-                    except Exception:
-                        continue
+                        content = (message.choices[0].message.content or "").strip()
+                        if content:
+                            return content
+                    except Exception as error:
+                        logger.warning(f"Groq model '{model_name}' failed: {type(error).__name__}")
                         
             elif p == "google":
-                try:
-                    import google.generativeai as genai
-                except ImportError:
-                    continue
                 key = _resolve_api_key(api_key, "GOOGLE_API_KEY", "google")
                 if not key:
                     continue
-                genai.configure(api_key=key)
-                configured_model = _get_provider_setting("google", "model")
-                candidate_models = [m for m in [configured_model, "gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.0-flash-lite"] if m]
-                for model_name in candidate_models:
+                for model_name in _candidate_models("google", GOOGLE_MODELS):
                     try:
-                        model = genai.GenerativeModel(model_name)
-                        response = model.generate_content(
-                            prompt,
-                            generation_config=genai.types.GenerationConfig(
-                                max_output_tokens=max_tokens,
-                                temperature=temperature,
-                            )
-                        )
-                        return response.text.strip()
-                    except Exception:
-                        continue
+                        content = _google_generate(model_name, prompt, key, max_tokens, temperature)
+                        if content:
+                            return content
+                    except Exception as error:
+                        logger.warning(f"Google model '{model_name}' failed: {type(error).__name__}")
 
             elif p == "openrouter":
                 resolved_key = _resolve_api_key(api_key, "OPENROUTER_API_KEY", "openrouter")
@@ -1515,6 +1523,7 @@ def execute_llm(
                     or _get_provider_setting("ollama", "base_url")
                     or "http://localhost:11434"
                 ).rstrip("/")
+                configured_model = _get_provider_setting("ollama", "model") or os.environ.get("OLLAMA_MODEL")
                 endpoint = f"{base_url}/api/generate"
                 candidate_models = [
                     m
@@ -1640,7 +1649,7 @@ def execute_llm(
                     continue
                 client = Anthropic(api_key=key)
                 configured_model = _get_provider_setting("anthropic", "model")
-                model_name = configured_model or "claude-3-5-sonnet-20241022"
+                model_name = configured_model or ANTHROPIC_MODELS[0]
                 try:
                     message = client.messages.create(
                         model=model_name,

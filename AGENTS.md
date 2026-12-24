@@ -59,7 +59,7 @@ python run.py serve --scheduler
 
 - **`llm.py`** — LLM provider abstraction supporting Groq, OpenAI, and Anthropic. Generates summaries for papers. Configured via `LLM_PROVIDER` and `LLM_API_KEY` environment variables.
 
-- **`email_digest.py`** — Sends email digests with top-ranked papers and summaries. Reads SMTP config from `user_credentials/email_config.json`.
+- **`email_digest.py`** — Sends email digests with top-ranked papers and summaries. Reads SMTP config from `user_credentials/email_config.json` if present, otherwise the `email` section of `config.yaml`.
 
 ### Web UI (`aura/web/app.py`)
 Flask REST API with routes for:

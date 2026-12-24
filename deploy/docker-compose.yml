@@ -17,6 +17,8 @@ services:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
       - AURA_TRUSTED_PROXY_HOPS=1
+      # Public address used for links in emails sent by the scheduled jobs.
+      - AURA_BASE_URL=${AURA_BASE_URL:-http://100.88.127.35/aura}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}

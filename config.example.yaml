@@ -74,6 +74,7 @@ email:
   use_tls: true
   use_ssl: false
   subject_prefix: "AI Papers"
+  # base_url: http://your-server/aura   # Address for links in emails (or set AURA_BASE_URL)
 
 # LLM provider settings (optional)
 llm:
@@ -83,10 +84,10 @@ llm:
   providers:
     groq:
       api_key: your_groq_api_key
-      model: llama-3.1-8b-instant
+      model: openai/gpt-oss-120b
     google:
       api_key: your_gemini_api_key
-      model: gemini-1.5-flash
+      model: gemini-flash-lite-latest
 
 # Velocity alert settings
 velocity_alerts:

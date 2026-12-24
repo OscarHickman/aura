@@ -196,3 +196,8 @@ This document records the major architectural, algorithmic, infrastructure, and 
   - Python: `ruff check .` clean, `mypy .` 0 issues across 79 files, 283/283 tests passing (`pytest --cov=aura`: 69% coverage).
   - Mobile: `tsc --noEmit` clean, 85/85 Jest tests passing (including `expo-audio` unit coverage), Flask/SQLite contract test passing, Android & iOS Expo Hermes bundles exported cleanly, and full native `build-ios` (`macos-26` / Xcode 26) and `build-android` release builds verified green in GitHub Actions.
   - Live Puppeteer MCP browser verification confirmed multimodal SVG Planck/DESI comparison bars and 2D contour plots, KaTeX equations (0 errors), contour PNG serving, group consensus feed (`total_group_weight`, `Strong Consensus` / `Contested`), Journal Club `%PDF-1.4` and Marp Markdown downloads, Edge Inference API responses, and live home-server health.
+
+- **Scheduled Job & LLM Recovery (`v1.8.2`)**:
+  - The daily digest and weekly brief read SMTP settings from `config.yaml` when the legacy JSON file is absent; briefs are saved even if email is unavailable, and emailed links use the public server address.
+  - Replaced retired Groq, Gemini and Claude model names, fixed the Ollama-first crash in the shared LLM executor, and gave trends and briefs the full provider fallback chain.
+  - Qdrant search uses the current client API.

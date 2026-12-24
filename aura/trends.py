@@ -9,10 +9,12 @@ import numpy as np
 
 from .database import PaperDatabase
 from .embedder import get_model
-from .llm import _load_providers_order, _resolve_api_key
+from .llm import execute_llm
 from aura.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
+
+NO_PROVIDER_MESSAGE = "No AI provider available to generate trends."
 
 DEFAULT_TOPICS = {
     "sbi": [
@@ -89,149 +91,7 @@ def save_topics(data_dir: str | Path, topics: dict[str, list[str]] | list[str]):
 
 def _generate_generic_text(prompt: str, max_tokens: int = 300) -> str:
     """A generic wrapper to send an arbitrary prompt to the preferred LLM."""
-    providers_to_try = _load_providers_order()
-
-    for p in providers_to_try:
-        if p == "groq":
-            try:
-                from groq import Groq
-                api_key = _resolve_api_key(None, "GROQ_API_KEY", "groq")
-                if not api_key:
-                    continue
-                client = Groq(api_key=api_key)
-                for model_name in ["llama-3.1-8b-instant", "llama-3.3-70b-versatile"]:
-                    try:
-                        message = client.chat.completions.create(
-                            messages=[{"role": "user", "content": prompt}],
-                            model=model_name,
-                            max_tokens=max_tokens,
-                            temperature=0.5,
-                        )
-                        content = message.choices[0].message.content
-                        if content:
-                            return content.strip()
-                    except Exception:
-                        continue
-            except Exception as e:
-                logger.warning(f"Groq generic text generation failed: {e}")
-        elif p == "openai":
-            try:
-                from openai import OpenAI
-                api_key = _resolve_api_key(None, "OPENAI_API_KEY", "openai")
-                if not api_key:
-                    continue
-                openai_client = OpenAI(api_key=api_key)
-                openai_response = openai_client.chat.completions.create(
-                    model="gpt-4o-mini",
-                    messages=[{"role": "user", "content": prompt}],
-                    max_tokens=max_tokens,
-                    temperature=0.5,
-                )
-                return (openai_response.choices[0].message.content or "").strip()
-            except Exception as e:
-                logger.warning(f"OpenAI generic text generation failed: {e}")
-        elif p == "anthropic":
-            try:
-                import anthropic
-                api_key = _resolve_api_key(None, "ANTHROPIC_API_KEY", "anthropic")
-                if not api_key:
-                    continue
-                client = anthropic.Anthropic(api_key=api_key)
-                message = client.messages.create(
-                    model="claude-3-haiku-20240307",
-                    max_tokens=max_tokens,
-                    messages=[{"role": "user", "content": prompt}],
-                )
-                return message.content[0].text.strip()
-            except Exception as e:
-                logger.warning(f"Anthropic generic text generation failed: {e}")
-        elif p == "google":
-            try:
-                import requests as _requests
-                api_key = _resolve_api_key(None, "GOOGLE_API_KEY", "google")
-                if not api_key:
-                    api_key = _resolve_api_key(None, "GEMINI_API_KEY", "google")
-                if not api_key:
-                    continue
-                endpoint = (
-                    "https://generativelanguage.googleapis.com/v1beta/"
-                    f"models/gemini-2.0-flash:generateContent?key={api_key}"
-                )
-                payload: dict = {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.5, "maxOutputTokens": max_tokens},
-                }
-                resp = _requests.post(endpoint, json=payload, timeout=30)
-                resp.raise_for_status()
-                data = resp.json()
-                parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                text = "".join(part.get("text", "") for part in parts).strip()
-                if text:
-                    return text
-            except Exception as e:
-                logger.warning(f"Google/Gemini generic text generation failed: {e}")
-        elif p == "openrouter":
-            try:
-                import requests as _requests
-                api_key = _resolve_api_key(None, "OPENROUTER_API_KEY", "openrouter")
-                if not api_key:
-                    continue
-                endpoint = "https://openrouter.ai/api/v1/chat/completions"
-                headers = {
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "https://github.com/OscarHickman/aura",
-                    "X-Title": "AURA Research Assistant",
-                }
-                resp = _requests.post(
-                    endpoint,
-                    json={
-                        "model": "deepseek/deepseek-chat",
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.5,
-                    },
-                    headers=headers,
-                    timeout=35,
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    if content:
-                        return content.strip()
-            except Exception as e:
-                logger.warning(f"OpenRouter generic text generation failed: {e}")
-        elif p == "deepseek":
-            try:
-                import requests as _requests
-                api_key = _resolve_api_key(None, "DEEPSEEK_API_KEY", "deepseek")
-                if not api_key:
-                    continue
-                endpoint = "https://api.deepseek.com/chat/completions"
-                headers = {
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                }
-                resp = _requests.post(
-                    endpoint,
-                    json={
-                        "model": "deepseek-chat",
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": max_tokens,
-                        "temperature": 0.5,
-                    },
-                    headers=headers,
-                    timeout=35,
-                )
-                if resp.status_code == 200:
-                    data = resp.json()
-                    content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    if content:
-                        return content.strip()
-            except Exception as e:
-                logger.warning(f"DeepSeek generic text generation failed: {e}")
-
-    return "No AI provider available to generate trends."
+    return execute_llm(prompt, max_tokens=max_tokens) or NO_PROVIDER_MESSAGE
 
 
 def generate_monthly_trends(data_dir: str | Path, embedding_model: str = "all-MiniLM-L6-v2") -> dict[str, str]:
