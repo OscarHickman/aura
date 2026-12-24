@@ -85,8 +85,9 @@ Thumbs.db
 # Secrets
 .env
 user_credentials/*.json
-# Data files (model weights, database)
-# data/
+# Local runtime data: databases hold account details, so never commit them
+data/*
+!data/research_topics.json
 
 # Python
 __pycache__/
@@ -100,10 +101,7 @@ build/
 .venv/
 user_credentials/
 
-# Data and uploads
-data/.secret_key
-data/uploads/
-data/audio/
+# SQLite sidecar files
 *.db-wal
 *.db-shm
 *.db-journal
