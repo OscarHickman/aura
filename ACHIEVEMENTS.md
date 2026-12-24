@@ -201,3 +201,4 @@ This document records the major architectural, algorithmic, infrastructure, and 
   - The daily digest and weekly brief read SMTP settings from `config.yaml` when the legacy JSON file is absent; briefs are saved even if email is unavailable, and emailed links use the public server address.
   - Replaced retired Groq, Gemini and Claude model names, fixed the Ollama-first crash in the shared LLM executor, and gave trends and briefs the full provider fallback chain.
   - Qdrant search uses the current client API.
+  - Emailed rating and unsubscribe links ask for confirmation, so mail scanners can no longer vote or unsubscribe; arXiv fetches retry after rate limits and timeouts; deep summaries no longer invent sections when no AI provider is available.

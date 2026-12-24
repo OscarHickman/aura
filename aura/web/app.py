@@ -3101,32 +3101,22 @@ def _register_routes(app: Flask) -> None:
         if not user_record:
             return render_template("404.html"), 404
         
-        # Turn off digest frequency
+        # Mail scanners open every link in a message, so a GET must not change anything.
+        if request.method == "GET":
+            return render_template(
+                "email_action.html",
+                heading="Unsubscribe from the daily digest?",
+                message=f"Digest emails to {user_record['email']} will stop.",
+                action_url=url_for("unsubscribe", token=token),
+                action_label="Unsubscribe",
+            )
+
         engine.db.update_user(user_record["id"], digest_frequency="off")
-        
-        template_str = """
-        <html>
-        <head>
-            <title>Unsubscribed</title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-            <style>
-                body { background: #0f172a; color: #f8fafc; font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-                .card { background: #1e293b; border: 1px solid #334155; padding: 2.5rem; border-radius: 12px; max-width: 450px; width: 100%; text-align: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); }
-                h2 { margin-bottom: 1rem; color: #38bdf8; }
-                p { margin-bottom: 2rem; color: #94a3b8; font-size: 0.95rem; line-height: 1.5; }
-            </style>
-        </head>
-        <body>
-            <div class="card">
-                <h2>Unsubscribed Successfully</h2>
-                <p>You have been unsubscribed from the AURA daily digest emails for <strong>{{ user_email }}</strong>.</p>
-                <a href="/login" class="btn btn-primary w-100">Go to Sign in</a>
-            </div>
-        </body>
-        </html>
-        """
-        from flask import render_template_string
-        return render_template_string(template_str, user_email=user_record["email"])
+        return render_template(
+            "email_action.html",
+            heading="Unsubscribed Successfully",
+            message=f"Digest emails to {user_record['email']} have stopped.",
+        )
 
     @app.route("/rate-direct", methods=["GET", "POST"])
     @csrf.exempt
@@ -3160,46 +3150,25 @@ def _register_routes(app: Flask) -> None:
         paper = engine.db.get_paper(arxiv_id)
         paper_title = paper["title"] if paper else arxiv_id
         
-        # Apply rating
+        rating_label = "👍 Thumbs Up" if rating == 1 else "👎 Thumbs Down"
+
+        # Mail scanners open every link in a message, so a GET must not record a vote.
+        if request.method == "GET":
+            return render_template(
+                "email_action.html",
+                heading="Confirm your rating",
+                paper_title=paper_title,
+                message=rating_label,
+                action_url=url_for("rate_direct", token=token),
+                action_label="Save rating",
+            )
+
         engine.rate_paper(arxiv_id, rating, user_id=user_id)
-        
-        rating_str = "👍 Thumbs Up" if rating == 1 else "👎 Thumbs Down"
-        badge_color = "#2e7d32" if rating == 1 else "#c62828"
-        
-        template_str = """
-        <html>
-        <head>
-            <title>Feedback Received</title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-            <style>
-                body { background: #0f172a; color: #f8fafc; font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-                .card { background: #1e293b; border: 1px solid #334155; padding: 2.5rem; border-radius: 12px; max-width: 550px; width: 100%; text-align: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); }
-                h2 { margin-bottom: 1.5rem; color: #38bdf8; }
-                .paper-box { background: #0f172a; border: 1px solid #1e293b; padding: 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; text-align: left; }
-                .paper-title { font-weight: 600; font-size: 1.05rem; margin-bottom: 0.5rem; color: #f8fafc; }
-                .badge-rating { display: inline-block; padding: 0.35em 0.65em; font-size: .75em; font-weight: 700; line-height: 1; text-align: center; white-space: nowrap; vertical-align: baseline; border-radius: 0.375rem; background-color: {{ badge_color }}; color: #fff; }
-                p.info { margin-bottom: 2rem; color: #94a3b8; font-size: 0.95rem; line-height: 1.5; }
-            </style>
-        </head>
-        <body>
-            <div class="card">
-                <h2>Feedback Received</h2>
-                <div class="paper-box">
-                    <div class="paper-title">{{ paper_title }}</div>
-                    <span class="badge-rating">{{ rating_str }}</span>
-                </div>
-                <p class="info">Thank you! Your feedback has been recorded, and AURA's recommendation models have been updated in real-time.</p>
-                <a href="/" class="btn btn-primary w-100">Go to Dashboard</a>
-            </div>
-        </body>
-        </html>
-        """
-        from flask import render_template_string
-        return render_template_string(
-            template_str,
+        return render_template(
+            "email_action.html",
+            heading="Feedback Received",
             paper_title=paper_title,
-            rating_str=rating_str,
-            badge_color=badge_color,
+            message=f"{rating_label} recorded. Your recommendations have been updated.",
         )
 
     @app.route("/api/integrations/slack/command", methods=["POST"])

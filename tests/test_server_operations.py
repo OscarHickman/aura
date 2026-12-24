@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
+import requests
 
 import run
-from aura import briefs, email_digest, llm, trends
+from aura import briefs, email_digest, fetcher, llm, trends
 from aura.vector_store import QdrantVectorStore
 
 REPO = Path(__file__).resolve().parent.parent
@@ -117,6 +118,37 @@ class TestLlmFallbacks(unittest.TestCase):
         source = (REPO / "aura/llm.py").read_text() + (REPO / "aura/trends.py").read_text()
         for retired in ("llama-3.3-70b-versatile", "llama-3.1-8b-instant", '"gemini-1.5-', '"gemini-2.0-flash"', "claude-3-"):
             self.assertNotIn(retired, source)
+
+
+class TestHonestFallback(unittest.TestCase):
+    @patch("aura.llm.get_effective_providers_order", return_value=["extractive"])
+    def test_deep_summary_without_ai_quotes_the_paper_only(self, _order):
+        with patch("aura.llm.extract_text_from_pdf_url",
+                   return_value="We measure the growth rate of structure with new galaxy data."):
+            summary = llm.generate_full_summary("1", "http://x/1.pdf")
+        self.assertIn("We measure the growth rate", summary)
+        self.assertIn("not a full analysis", summary)
+        self.assertNotIn("### Results", summary)
+
+
+class TestArxivRetry(unittest.TestCase):
+    @patch("aura.fetcher.time.sleep")
+    @patch("aura.fetcher.requests.get")
+    def test_rate_limit_then_success(self, get, sleep):
+        limited = Mock(status_code=429, headers={"Retry-After": "20"})
+        ok = Mock(status_code=200, headers={})
+        get.side_effect = [limited, requests.Timeout(), ok]
+        self.assertIs(fetcher._get_with_retry("u", {}, 1), ok)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [20, 30])
+
+    @patch("aura.fetcher.time.sleep")
+    @patch("aura.fetcher.requests.get")
+    def test_permanent_error_is_not_retried(self, get, sleep):
+        get.return_value = Mock(status_code=403, headers={})
+        get.return_value.raise_for_status.side_effect = requests.HTTPError("403")
+        with self.assertRaises(requests.HTTPError):
+            fetcher._get_with_retry("u", {}, 1)
+        sleep.assert_not_called()
 
 
 class TestQdrantClientApi(unittest.TestCase):

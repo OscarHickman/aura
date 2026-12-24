@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ heading }} — AURA</title>
+    <style>
+        body { background: #0f172a; color: #f8fafc; font-family: sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 1rem; box-sizing: border-box; }
+        main { background: #1e293b; border: 1px solid #334155; padding: 2rem; border-radius: 12px; max-width: 34rem; width: 100%; text-align: center; }
+        h1 { margin: 0 0 1.25rem; color: #38bdf8; font-size: 1.5rem; }
+        .paper { background: #0f172a; padding: 1rem; border-radius: 8px; font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+        p { color: #cbd5e1; line-height: 1.5; overflow-wrap: anywhere; }
+        .button { display: block; width: 100%; box-sizing: border-box; padding: 0.75rem; border: 0; border-radius: 8px; background: #0369a1; color: #fff; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+        .button:focus-visible { outline: 3px solid #f8fafc; outline-offset: 2px; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>{{ heading }}</h1>
+        {% if paper_title %}<div class="paper">{{ paper_title }}</div>{% endif %}
+        <p>{{ message }}</p>
+        {% if action_url %}
+        <form method="post" action="{{ action_url }}">
+            <button class="button" type="submit">{{ action_label }}</button>
+        </form>
+        {% else %}
+        <a class="button" href="{{ url_for('index') }}">Go to AURA</a>
+        {% endif %}
+    </main>
+</body>
+</html>

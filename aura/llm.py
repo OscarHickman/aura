@@ -1125,15 +1125,14 @@ def generate_full_summary(
                         continue
 
             elif p == "extractive":
-                # Fallback: synthesize a structured overview from available text sections
-                first_chars = text[:2000].strip()
-                summary_sample = _summarize_extractive("", first_chars) or "Analysis of research results and core cosmological methodology."
-                return (
-                    f"### Overview\n{summary_sample}\n\n"
-                    f"### Methods\nComputational analysis and empirical modeling applied to research datasets.\n\n"
-                    f"### Results\nExtracted findings from paper publication text.\n\n"
-                    f"### Significance\nContributes to understanding of cosmological parameter constraints and observational consistency."
-                )
+                # Quote the paper rather than inventing sections nobody has written.
+                excerpt = _summarize_extractive("", text[:2000].strip())
+                if excerpt:
+                    return (
+                        "### Overview\n"
+                        "*No AI provider was available, so this is an excerpt from the paper, "
+                        f"not a full analysis.*\n\n{excerpt}"
+                    )
 
         except Exception as e:
             logger.error(f"Provider {p} failed to generate deep dive summary: {e}")

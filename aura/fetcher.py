@@ -15,6 +15,34 @@ from aura.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
 
+RETRY_DELAYS_SECONDS = (10, 30)
+MAX_RETRY_AFTER_SECONDS = 60
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+
+
+def _get_with_retry(url: str, params: dict[str, Any], timeout: int) -> requests.Response:
+    """GET a URL, retrying rate limits, server errors and timeouts.
+
+    Raises requests.RequestException if the last attempt also fails.
+    """
+    for delay in RETRY_DELAYS_SECONDS:
+        try:
+            resp = requests.get(url, params=params, timeout=timeout)
+            if resp.status_code not in RETRYABLE_STATUSES:
+                resp.raise_for_status()
+                return resp
+            retry_after = str(resp.headers.get("Retry-After", ""))
+            if retry_after.isdigit():
+                delay = min(max(delay, int(retry_after)), MAX_RETRY_AFTER_SECONDS)
+            reason = f"HTTP {resp.status_code}"
+        except requests.Timeout:
+            reason = "timeout"
+        logger.warning(f"{url} failed ({reason}); retrying in {delay}s")
+        time.sleep(delay)
+    resp = requests.get(url, params=params, timeout=timeout)
+    resp.raise_for_status()
+    return resp
+
 
 def detect_code_and_data(text: str) -> tuple[int, int]:
     """Scan text for code and data repository URLs. Returns (has_code, has_data)."""
@@ -145,8 +173,7 @@ class ArxivSource(PaperSource):
             logger.info(f"Fetching arXiv papers: start={start}, batch_size={batch_size}")
 
             try:
-                resp = requests.get(self.ARXIV_API_URL, params=params, timeout=30)
-                resp.raise_for_status()
+                resp = _get_with_retry(self.ARXIV_API_URL, params=params, timeout=30)
             except requests.RequestException as e:
                 logger.error(f"arXiv API request failed: {e}")
                 break
@@ -198,8 +225,7 @@ class ArxivSource(PaperSource):
             logger.info(f"Fetching arXiv papers: start={start}, batch_size={batch_size}")
 
             try:
-                resp = requests.get(self.ARXIV_API_URL, params=params, timeout=30)
-                resp.raise_for_status()
+                resp = _get_with_retry(self.ARXIV_API_URL, params=params, timeout=30)
             except requests.RequestException as e:
                 logger.error(f"arXiv API request failed: {e}")
                 break

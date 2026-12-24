@@ -723,6 +723,9 @@ class TestWebApp(unittest.TestCase):
         self.engine.db.update_user.return_value = True
         resp = self.client.get("/unsubscribe/my_unsub_token")
         self.assertEqual(resp.status_code, 200)
+        self.engine.db.update_user.assert_not_called()
+        resp = self.client.post("/unsubscribe/my_unsub_token")
+        self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Unsubscribed Successfully", resp.data)
         self.engine.db.update_user.assert_called_with(1, digest_frequency="off")
 
@@ -741,6 +744,9 @@ class TestWebApp(unittest.TestCase):
         self.engine.rate_paper.return_value = {"status": "rated", "trained": True}
 
         resp = self.client.get(f"/rate-direct?token={valid_token}")
+        self.assertIn(b"Confirm your rating", resp.data)
+        self.engine.rate_paper.assert_not_called()
+        resp = self.client.post(f"/rate-direct?token={valid_token}")
         self.assertEqual(resp.status_code, 200)
         self.assertIn(b"Feedback Received", resp.data)
         self.assertIn(b"A Great Astro Paper", resp.data)

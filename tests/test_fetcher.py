@@ -26,6 +26,9 @@ SAMPLE_XML = """<?xml version='1.0' encoding='UTF-8'?>
 
 
 class _Resp:
+    status_code = 200
+    headers: dict[str, str] = {}
+
     def __init__(self, text):
         self.text = text
 
